@@ -1,0 +1,9 @@
+row,issue,image_index,max_pixels,limit,status,image_tokens,minimum_length,sequence_length
+1,,,1048576,1536,over_minimum,2048,2052,
+1,,,262144,1536,unresolved,512,516,
+2,,,1048576,1536,unresolved,140,142,
+2,,,262144,1536,unresolved,140,142,
+3,placeholder_mismatch,,,,invalid,,,
+4,missing_image,1,,,invalid,,,
+5,,,1048576,1536,unresolved,1024,1026,
+5,,,262144,1536,unresolved,256,258,

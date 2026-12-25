@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "settings": {
+    "version": "0.1.0",
+    "pillow": "13.0.0",
+    "mode": "lower_bound",
+    "tokenizer": null,
+    "demo": true,
+    "model": "qwen3-vl",
+    "min_pixels": 65536,
+    "max_pixels": [
+      1048576,
+      262144
+    ],
+    "limits": [
+      1536
+    ],
+    "stride": 32,
+    "add_generation_prompt": false,
+    "truncation": "right",
+    "image_check": "header",
+    "numbering": "1-based physical JSONL lines"
+  },
+  "records": 5,
+  "valid": 3,
+  "invalid": 2,
+  "problems": {
+    "placeholder_mismatch": 1,
+    "missing_image": 1
+  },
+  "scenarios": [
+    {
+      "max_pixels": 1048576,
+      "limit": 1536,
+      "counts": {
+        "over_minimum": 1,
+        "unresolved": 2
+      }
+    },
+    {
+      "max_pixels": 262144,
+      "limit": 1536,
+      "counts": {
+        "over_minimum": 0,
+        "unresolved": 3
+      }
+    }
+  ]
+}

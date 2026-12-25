@@ -1,0 +1,67 @@
+{
+  "schema": 1,
+  "settings": {
+    "version": "0.1.0",
+    "pillow": "13.0.0",
+    "mode": "chat",
+    "tokenizer": {
+      "transformers": "4.57.6",
+      "files": {
+        "tokenizer.json": "a5d85b6dcc535e6b93115a9ef287e6132fdbf30270da6218194ba742261173c7",
+        "tokenizer_config.json": "c2da771801886ad9ae98181793ffd3dfb7f1af30f6f7c6a4e15d7dbba52e2399",
+        "chat_template.json": "6f8a6a55027e3da5160105556cda5dd69f6423f1c32645f6730d32de7773d0c4",
+        "config.json": "bec4b3d446efa05807365c9e1cec03ac590836879d02f3a6da879971154bdd3b",
+        "preprocessor_config.json": "27225450ac9c6529872ee1924fcb0962ff5634834f817040f444118116f4e516"
+      },
+      "template_sha256": "3636d0f0bd6bef02654cdffdc447b79cb2cef8ab02cc75267345946291a489e4"
+    },
+    "demo": true,
+    "model": "qwen3-vl",
+    "min_pixels": 65536,
+    "max_pixels": [
+      1048576,
+      262144
+    ],
+    "limits": [
+      1536
+    ],
+    "stride": 32,
+    "add_generation_prompt": false,
+    "truncation": "right",
+    "image_check": "header",
+    "numbering": "1-based physical JSONL lines"
+  },
+  "records": 5,
+  "valid": 3,
+  "invalid": 2,
+  "problems": {
+    "placeholder_mismatch": 1,
+    "missing_image": 1
+  },
+  "scenarios": [
+    {
+      "max_pixels": 1048576,
+      "limit": 1536,
+      "counts": {
+        "fits": 2,
+        "split_image": 1,
+        "lost_image": 0,
+        "missing_vision_end": 0,
+        "tail_cut": 0,
+        "recovered": 0
+      }
+    },
+    {
+      "max_pixels": 262144,
+      "limit": 1536,
+      "counts": {
+        "fits": 3,
+        "split_image": 0,
+        "lost_image": 0,
+        "missing_vision_end": 0,
+        "tail_cut": 0,
+        "recovered": 1
+      }
+    }
+  ]
+}

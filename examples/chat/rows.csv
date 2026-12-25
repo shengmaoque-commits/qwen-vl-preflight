@@ -1,0 +1,9 @@
+row,issue,image_index,max_pixels,limit,status,image_tokens,minimum_length,sequence_length
+1,,2,1048576,1536,split_image,2048,2052,2070
+1,,,262144,1536,fits,512,516,534
+2,,,1048576,1536,fits,140,142,156
+2,,,262144,1536,fits,140,142,156
+3,placeholder_mismatch,,,,invalid,,,
+4,missing_image,1,,,invalid,,,
+5,,,1048576,1536,fits,1024,1026,1041
+5,,,262144,1536,fits,256,258,273
