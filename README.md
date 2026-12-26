@@ -1,11 +1,22 @@
-# Qwen-VL Preflight
+# VLM Preflight
 
 [![Tests](https://github.com/shengmaoque-commits/qwen-vl-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/shengmaoque-commits/qwen-vl-preflight/actions/workflows/tests.yml)
-[中文指南](README.zh-CN.md) · [Example report](examples/chat/report.md) · [Row diagnostics](examples/chat/rows.csv) · [Reference checks](checks/README.md)
+[中文指南](README.zh-CN.md) · [Download the interactive demo](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html) · [Example rows](examples/chat/rows.csv) · [Reference checks](checks/README.md)
 
-**Find the row and image that a sequence limit would cut before you start fine-tuning.**
+**Catch broken image chats, repeated training samples and truncated images before fine-tuning.**
 
-Check local Qwen2.5-VL or Qwen3-VL image chats on CPU. Sweep pixel caps and sequence lengths in one pass. The CLI reads image headers and can optionally use a local tokenizer and chat template. It needs no GPU, model weights or network access.
+Check local JSONL or JSON on CPU. Open the generated `report.html` in a browser, select a budget, inspect a row and export the matching rows as CSV. The scanner and report work offline with no GPU, model weights or web server. The original package and `qwen-vl-preflight` command still work.
+
+[![Offline report showing 25 split images and 8 truncated replies out of 120 synthetic chats](examples/overview.png)](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html)
+
+**Try it without installation.** Download the [single HTML file](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html) and open it locally. Select **Split image**, then inspect row 1. Switching the pixel cap to 524,288 clears those 25 split images. Reset the filter to see that 10 sequences still lose their tails. The 120 examples are synthetic.
+
+| Profile | What it checks | Required budget options for real data |
+| --- | --- | --- |
+| Default or `generic` | Files, placeholders, turn order, missing replies and exact duplicates | None |
+| `qwen3-vl`, `qwen2.5-vl` | Quality and visual lower bound. Add a local `--tokenizer` for chat lengths and image spans | `--max-pixels`, `--limit` |
+| `llava-1.5` | Quality and visual lower bound for the 336 px CLIP crop | `--limit` |
+| `internvl3-hf` | Quality and visual lower bound for the HF 448 px tile profile | `--limit` |
 
 ## What does a cut look like?
 
@@ -26,15 +37,25 @@ Python 3.9+ and Git. From a source checkout, `python -m pip install .` works too
 
 ```sh
 python -m pip install git+https://github.com/shengmaoque-commits/qwen-vl-preflight.git
-python -m qwen_vl_preflight --demo --out demo-report
+vlm-preflight --demo --out demo-report
 ```
 
-The demo uses five disposable local records. One has a missing image and one has a placeholder mismatch by design. With the base installation, the report only uses image tokens plus two vision markers per image. An `unresolved` row can still overflow once text and template tokens are counted.
+Open `demo-report/report.html`. This small CLI demo uses five disposable records, including a missing file and a placeholder mismatch. By default it uses the Qwen3 visual lower bound. An `unresolved` row can still overflow once text and template tokens are counted.
 
 ### Scan a dataset
 
+For a model-independent quality check, start here. Each run needs a fresh output directory.
+
 ```sh
-qwen-vl-preflight --data train.jsonl --root data --model qwen3-vl --max-pixels 1048576 262144 --limit 1536 4096 --out preflight-report
+vlm-preflight --data train.jsonl --root data --out quality-report
+```
+
+Choose one of these to also check a sequence budget.
+
+```sh
+vlm-preflight --data train.jsonl --root data --model qwen3-vl --max-pixels 1048576 262144 --limit 1536 4096 --out preflight-report
+vlm-preflight --data train.jsonl --root data --model llava-1.5 --limit 2048 --out llava-report
+vlm-preflight --data train.jsonl --root data --model internvl3-hf --limit 2048 --out internvl-report
 ```
 
 Supply limits from your training configuration. Each image cap is crossed with each sequence limit. Use a new output folder. The first cap acts as the comparison baseline.
@@ -68,13 +89,19 @@ Use user-side image placeholders in order. Text spacing is preserved. An optiona
 
 ## Read the results
 
+- `report.html` contains the whole interactive report in English and Chinese. **Review** selects invalid, over-limit or flagged samples once each at the chosen setting. Export includes all matching pages. `--no-html` skips this file for large scans.
+- [quality.csv](examples/chat/quality.csv) has one entry per source record. Image counts and flags apply to valid rows only. `missing_reply`, `blank_reply`, `role_order`, `repeated_image` and `duplicate` are advisory and can overlap. A repeated path or a prompt-only example can be intentional.
+
 - [report.md](examples/chat/report.md) shows counts per setting. **Recovered** is the subset of Fits that overflowed at the first pixel cap for that same sequence limit.
 - [rows.csv](examples/chat/rows.csv) gives 1-based physical JSONL lines or 1-based JSON array positions. Each valid record contributes one row per setting. An invalid record appears once with an issue code.
 - [images.jsonl](examples/chat/images.jsonl) records dimensions, resized dimensions and merged token counts per image and cap. Chat mode adds the half-open interval `[pad_start, pad_end)` in zero-based sequence coordinates. Image numbers start at 1.
-- [summary.json](examples/chat/summary.json) records settings, versions, tokenizer file digests and totals. Reports omit prompts, labels, sample IDs, paths and pixel data. Review metadata before sharing.
+- [summary.json](examples/chat/summary.json) records settings, versions, tokenizer file digests and totals in schema 2. Reports omit prompts, labels, sample IDs, paths and pixel data. Review metadata before sharing.
+
+Duplicate detection compares normalized messages and ordered image path strings exactly. IDs are ignored. The first matching row is recorded in `duplicate_of`. This check does not compare pixels or catch renamed files. JSONL scanning retains an in-memory digest index per distinct valid record. Opening the HTML loads all diagnostics into the browser.
 
 | Status | Interpretation |
 | :--- | :--- |
+| `checked` | Quality checks completed without a sequence budget. |
 | `invalid` | Inspect the issue code, e.g. `missing_image`, `placeholder_mismatch` or `unsupported_media`. |
 | `over_minimum` | Even the image-only lower bound is longer than the limit. |
 | `unresolved` | The lower bound fits. Use a tokenizer to check the full chat. |
@@ -88,13 +115,15 @@ The first affected image determines the status. Use `--decode` to check pixel de
 
 ## Match your training pipeline
 
+The [LLaVA 1.5 processor settings](https://huggingface.co/llava-hf/llava-1.5-7b-hf/blob/main/processor_config.json) give 576 visual tokens per image after default feature selection. For [InternVL3-1B-HF](https://huggingface.co/OpenGVLab/InternVL3-1B-hf/blob/main/preprocessor_config.json), the [Transformers 4.57.6 wrapper](https://github.com/huggingface/transformers/blob/v4.57.6/src/transformers/models/internvl/processing_internvl.py) enables tiling. The profile uses 1–12 tiles, a thumbnail for multi-tile images, 256 tokens per tile or thumbnail and two markers per image. These profiles measure visual input only and do not cover LLaVA-NeXT or custom preprocessing.
+
 The image grid follows [Transformers 4.57.6 Qwen2VLImageProcessor](https://github.com/huggingface/transformers/blob/v4.57.6/src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py). For Qwen3-VL the merged stride is 32 pixels, for Qwen2.5-VL it is 28. The `--min-pixels` defaults are 65536 and 3136 respectively, chosen for the two checkpoints used here. Set it explicitly if your training recipe differs. `--max-pixels` always means pixel area per image.
 
 Chat mode locates each image marker before expanding it by its merged patch count. Real trainers may perform their own resizing, insert system messages, pack samples, truncate individual turns or mask labels. This tool does not reproduce those policies, predict memory use or guarantee a sample trains successfully. Compare a few actual trainer inputs before filtering anything.
 
 ## Verification and contributions
 
-[Recorded checks](checks/reference.json) compare 28 sequence lengths and 44 image spans to the corresponding Transformers processors. The fixtures use synthetic image sizes with English and Chinese messages. [Reproduction instructions](checks/README.md) cover both the offline tests and full CPU check.
+[Qwen checks](checks/reference.json) compare 28 sequence lengths and 44 image spans to the corresponding Transformers processors. [Visual checks](checks/visual-reference.json) compare 20 LLaVA and InternVL image expansions. [Reproduce the checks and demo](checks/README.md).
 
 A useful bug report includes a tiny synthetic example, model family, pixel limits, versions and observed token counts. Keep private training data out of public issues.
 

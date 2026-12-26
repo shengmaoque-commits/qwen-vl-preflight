@@ -1,10 +1,23 @@
-# Qwen-VL Preflight · 多图训练数据检查
+# VLM Preflight · 多模态训练数据检查
 
-[English](README.md) · [完整对话报告](examples/chat/report.md) · [逐行结果](examples/chat/rows.csv) · [逐图 token 区间](examples/chat/images.jsonl) · [验证方法](checks/README.md)
+[English](README.md) · [下载交互演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html) · [逐行结果](examples/chat/rows.csv) · [逐图 token 区间](examples/chat/images.jsonl) · [验证方法](checks/README.md)
 
-**开训前先查清楚，哪一行的第几张图会被截断。**
+**在开训前找出缺图、占位符错误、重复样本和对话截断，定位到原始行号和图片序号。**
 
-工具支持 Qwen2.5-VL、Qwen3-VL 的本地静态图片对话。可以在 CPU 上一次比较多组像素上限和序列长度。评测时不联网，无需模型权重或 GPU。
+直接[下载单文件 HTML 演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html)，双击打开即可试用，支持中英文切换。检查自己的数据时在本地运行命令。检查和浏览报告均可离线完成，无需模型权重、GPU 或网页服务器。原有包名和命令继续可用。
+
+![120 条合成样本的本地交互报告](examples/overview.zh-CN.png)
+
+演示包含 120 条合成样本。点击「图片截断」可筛出 25 条记录，点第一行可查看第二张图丢失的视觉 token 数。把像素上限改为 524,288 后，图片截断筛选结果归零。点「重置」可看到仍有 10 条对话丢失尾部内容。
+
+| 模式 | 可检查内容 | 检查真实数据时需要的预算参数 |
+| --- | --- | --- |
+| 默认或 `generic` | 文件、占位符、角色、回复、重复样本 | 无 |
+| `qwen3-vl`、`qwen2.5-vl` | 通用检查、图像长度下界。加 `--tokenizer` 可定位完整对话中的截断位置 | `--max-pixels` 和 `--limit` |
+| `llava-1.5` | 通用检查、336 像素裁剪配置下的图像长度下界 | `--limit` |
+| `internvl3-hf` | 通用检查、448 像素分块配置下的图像长度下界 | `--limit` |
+
+LLaVA 1.5 按每图 576 个视觉 token 计算。InternVL3-HF 对应 Transformers 4.57.6 的 InternVLProcessor，按 1 至 12 个分块计算，多块时另加缩略图，每块或缩略图 256 个 token，每图另计两个边界标记。两者都未计算对话文本长度。其他预处理配置需要单独验证。
 
 ## 一个双图例子
 
@@ -30,10 +43,18 @@ python -m qwen_vl_preflight --demo --out demo-report
 
 演示的 5 条记录中故意放了 1 条缺图和 1 条占位符数量错误的样例。初步检查只算视觉 token 和每张图的两个起止标记。`over_minimum` 表示长度下限已经超过限制，`unresolved` 表示还需要完整分词才能判断。
 
-换成自己的数据时，用训练配置中的像素数和序列上限。指定多个值会逐一组合检查。
+检查自己的数据时，先运行通用检查，打开 `quality-report/report.html`。每次运行请使用新输出目录。
+
+```powershell
+vlm-preflight --data train.jsonl --root data --out quality-report
+```
+
+需要预算检查时，按实际模型选用一条命令。像素数和序列上限应与训练配置一致。指定多个值会逐一组合检查。
 
 ```powershell
 python -m qwen_vl_preflight --data train.jsonl --root data --model qwen3-vl --max-pixels 1048576 262144 --limit 1536 4096 --out preflight-report
+vlm-preflight --data train.jsonl --root data --model llava-1.5 --limit 2048 --out llava-report
+vlm-preflight --data train.jsonl --root data --model internvl3-hf --limit 2048 --out internvl-report
 ```
 
 ## 加载本地分词器，定位完整对话的截断位置
@@ -61,6 +82,9 @@ python -m qwen_vl_preflight --data train.jsonl --root data --model qwen3-vl --to
 
 | 状态 | 含义 |
 | :--- | :--- |
+| checked | 仅完成数据质量检查，未判断序列长度 |
+| over_minimum | 仅图像部分就已经超长 |
+| unresolved | 图像部分未超长，仍需加上正文及模板才能判断 |
 | invalid | 记录未参与计算。请查看 issue 字段，例如缺图、数量不一致、格式暂不支持 |
 | lost_image | 指定图片的所有视觉 token 都被截掉 |
 | split_image | 只保留了该图片的部分视觉 token |
@@ -68,6 +92,9 @@ python -m qwen_vl_preflight --data train.jsonl --root data --model qwen3-vl --to
 | tail_cut | 图片部分完整，后续文本或特殊标记被截断 |
 | fits | 所选设置下可以容纳整条对话 |
 
+- `report.html` 支持筛选、查看详情和导出所有符合条件的行，包含其他分页。「需要复核」汇总当前预算下无效、超长或有质量提醒的样本，每条只出现一次。浏览器会载入全部诊断信息，大数据集可用 `--no-html` 跳过网页。
+- `quality.csv` 每条记录一行。仅对有效记录统计图片数和质量提醒。多项提醒可以同时出现，分别为缺少最终回复、回复只有空白字符、角色顺序异常、同一行重复引用图片路径、重复样本。这些提醒不会单独触发 `--strict` 失败。
+- 判重依据为规范化消息和按顺序排列的路径字符串，忽略样本 ID，`duplicate_of` 指向首次出现的行号。不会比较像素或识别改名后的图片。每条不同的有效样本在内存中保留一个摘要索引。
 - `rows.csv` 提供从 1 开始的行号、图片序号与检查结果。每条有效记录按参数组合各写一行，错误记录只写一次。
 - `images.jsonl` 提供每张图的原始尺寸、缩放尺寸和视觉 token 数。完整对话模式额外输出从 0 开始、左闭右开的图片 token 区间。
 - `report.md` 中的 Recovered 统计同一序列限制下，在第一档像素设置时超长、当前能完整放下的行数。这部分已经计入 Fits。
@@ -76,4 +103,4 @@ python -m qwen_vl_preflight --data train.jsonl --root data --model qwen3-vl --to
 
 **适用范围**为单条对话、不拼接、不增加生成提示、从右侧截断。工具保留文本空白。实际训练器若另行缩放、处理系统消息、逐轮裁剪、打包或掩码，结果可能不同。先和真实训练输入对照几行，再决定如何调整数据。
 
-[28 条序列与 44 个视觉区间的逐例验证结果](checks/reference.json) · [MIT 许可证](LICENSE)。本项目由社区独立维护。
+[28 条序列与 44 个视觉区间的逐例验证结果](checks/reference.json) · [20 个 LLaVA 和 InternVL 视觉预算验证结果](checks/visual-reference.json) · [MIT 许可证](LICENSE)。本项目由社区独立维护。

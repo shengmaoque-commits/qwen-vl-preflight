@@ -1,7 +1,7 @@
 {
-  "schema": 1,
+  "schema": 2,
   "settings": {
-    "version": "0.1.0",
+    "version": "0.2.0",
     "pillow": "13.0.0",
     "mode": "chat",
     "tokenizer": {
@@ -37,6 +37,12 @@
   "problems": {
     "placeholder_mismatch": 1,
     "missing_image": 1
+  },
+  "quality": {
+    "image_references": 4,
+    "multi_image_rows": 1,
+    "flagged_rows": 0,
+    "flags": {}
   },
   "scenarios": [
     {

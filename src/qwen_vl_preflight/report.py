@@ -10,7 +10,10 @@ from tempfile import TemporaryDirectory
 
 import PIL
 
-from .budget import STRIDES, classify, estimate
+from . import quality
+from .budget import STRIDES, classify
+from .dashboard import render_html
+from .profiles import measure
 from .records import Problem, image_sizes, normalize, read_rows
 
 CUTS = ("split_image", "lost_image", "missing_vision_end", "tail_cut")
@@ -38,16 +41,15 @@ def _render(data):
     cfg = data["settings"]
     complete = cfg["mode"] == "chat"
     lines = [
-        "# Qwen-VL preflight",
+        "# VLM Preflight",
         "",
         f"{data['records']} records / {data['valid']} evaluated / {data['invalid']} invalid",
         "",
-        (
-            f"Model family: {cfg['model']}. Image minimum: {cfg['min_pixels']} pixels. "
-            f"Input checks: {cfg['image_check']}."
-        ),
+        f"Profile: {cfg['model']}. Input checks: {cfg['image_check']}.",
         "",
     ]
+    if cfg["min_pixels"]:
+        lines += [f"Minimum area per image: {cfg['min_pixels']} pixels.", ""]
     if complete:
         lines += [
             "Local chat template, no generation prompt, one example per sequence, right truncation.",
@@ -56,20 +58,27 @@ def _render(data):
             "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
         ]
         columns = ("fits", *CUTS, "recovered")
+    elif cfg["mode"] == "quality":
+        lines += ["Quality only. Sequence length was not checked.", ""]
+        columns = ()
     else:
+        policy = {
+            "llava-1.5": "336 px CLIP crop, 576 visual tokens and no extra markers per image.",
+            "internvl3-hf": "448 px tiles, 256 tokens per tile including any thumbnail, plus two markers per image.",
+        }.get(cfg["model"], "Merged patches plus two vision markers per image.")
         lines += [
             (
-                "Image-only lower bound, including two vision markers per image. "
-                "Unresolved rows still require a tokenizer check."
+                f"Image-only lower bound. {policy} "
+                "Unresolved rows still require the full chat to be measured."
             ),
             "",
             "| Max pixels | Limit | Definitely over | Unresolved |",
             "| ---: | ---: | ---: | ---: |",
         ]
         columns = ("over_minimum", "unresolved")
-    for scenario in data["scenarios"]:
+    for scenario in data["scenarios"] if columns else ():
         counts = scenario["counts"]
-        cells = [scenario["max_pixels"], scenario["limit"], *(counts[k] for k in columns)]
+        cells = [scenario["max_pixels"] or "n/a", scenario["limit"], *(counts[k] for k in columns)]
         lines.append("| " + " | ".join(map(str, cells)) + " |")
     if complete:
         lines += [
@@ -84,6 +93,20 @@ def _render(data):
                 "The first affected image determines the category."
             ),
         ]
+    info = data["quality"]
+    lines += [
+        "",
+        "## Quality checks",
+        "",
+        (
+            f"Image references in evaluated rows: {info['image_references']}. "
+            f"Multi-image rows: {info['multi_image_rows']}. "
+            f"Rows with advisory flags: {info['flagged_rows']}. Flags can overlap."
+        ),
+        "",
+    ]
+    for code, count in sorted(info["flags"].items()):
+        lines.append(f"- {code} ({count})")
     if data["invalid"]:
         lines += ["", "## Invalid rows", ""]
         for code, count in sorted(data["problems"].items()):
@@ -91,6 +114,7 @@ def _render(data):
     lines += [
         "",
         f"Row numbers use {cfg['numbering']}. Image indexes start at 1.",
+        "See [quality.csv](quality.csv) for flags and the first occurrence of each duplicate.",
         (
             "Inspect [rows.csv](rows.csv) for row numbers and [images.jsonl](images.jsonl) "
             "for resized dimensions and any zero-based, half-open image token spans."
@@ -105,15 +129,21 @@ def _scan(source, root, folder, settings, chat):
     problems = Counter()
     maxima = settings["max_pixels"]
     limits = settings["limits"]
-    stride = STRIDES[settings["model"]]
+    model = settings["model"]
+    quality_stats = quality.Quality()
     keys = ("fits", *CUTS, "recovered") if chat else ("over_minimum", "unresolved")
+    if model == "generic":
+        keys = ("checked",)
     stats = {(cap, limit): dict.fromkeys(keys, 0) for cap in maxima for limit in limits}
     with (
         (folder / "rows.csv").open("w", encoding="utf-8", newline="") as output,
+        (folder / "quality.csv").open("w", encoding="utf-8", newline="") as metadata,
         (folder / "images.jsonl").open("w", encoding="utf-8") as details,
     ):
         writer = csv.DictWriter(output, fieldnames=COLUMNS)
         writer.writeheader()
+        checks = csv.DictWriter(metadata, fieldnames=quality.COLUMNS)
+        checks.writeheader()
         for row_number, row in read_rows(source):
             totals["records"] += 1
             try:
@@ -121,9 +151,10 @@ def _scan(source, root, folder, settings, chat):
                 sizes = image_sizes(paths, root, settings["image_check"] == "decode")
                 layout = chat.layout(messages, len(sizes)) if chat else None
                 budgets = [
-                    estimate(sizes, stride, settings["min_pixels"], cap, layout) for cap in maxima
+                    measure(sizes, model, settings["min_pixels"], cap, layout) for cap in maxima
                 ]
             except Problem as exc:
+                checks.writerow({"row": row_number, "issue": exc.code})
                 writer.writerow(
                     {
                         "row": row_number,
@@ -135,10 +166,13 @@ def _scan(source, root, folder, settings, chat):
                 problems[exc.code] += 1
                 continue
             totals["valid"] += 1
+            checks.writerow(quality_stats.check(row_number, messages, paths))
             for cap, budget in zip(maxima, budgets):
                 details.write(json.dumps({"row": row_number, "max_pixels": cap, **budget}) + "\n")
                 for limit in limits:
-                    status, image = classify(budget, limit)
+                    status, image = (
+                        ("checked", None) if model == "generic" else classify(budget, limit)
+                    )
                     counts = stats[cap, limit]
                     counts[status] += 1
                     if status == "fits" and budgets[0]["sequence_length"] > limit:
@@ -158,12 +192,13 @@ def _scan(source, root, folder, settings, chat):
     if not totals["records"]:
         raise ValueError("No records in input")
     return {
-        "schema": 1,
+        "schema": 2,
         "settings": settings,
         "records": totals["records"],
         "valid": totals["valid"],
         "invalid": sum(problems.values()),
         "problems": dict(problems),
+        "quality": quality_stats.summary(),
         "scenarios": [
             {"max_pixels": cap, "limit": limit, "counts": counts}
             for (cap, limit), counts in stats.items()
@@ -172,7 +207,18 @@ def _scan(source, root, folder, settings, chat):
 
 
 def audit(
-    source, root, out, *, model, minimum, maxima, limits, chat=None, decode=False, demo=False
+    source,
+    root,
+    out,
+    *,
+    model,
+    minimum,
+    maxima,
+    limits,
+    chat=None,
+    decode=False,
+    demo=False,
+    html=True,
 ):
     """Stream JSONL. JSON arrays additionally require memory for the input list."""
     if os.path.lexists(out):
@@ -182,16 +228,16 @@ def audit(
     settings = {
         "version": _version(),
         "pillow": PIL.__version__,
-        "mode": "chat" if chat else "lower_bound",
+        "mode": "quality" if model == "generic" else ("chat" if chat else "lower_bound"),
         "tokenizer": chat.info if chat else None,
         "demo": demo,
         "model": model,
         "min_pixels": minimum,
         "max_pixels": maxima,
         "limits": limits,
-        "stride": STRIDES[model],
-        "add_generation_prompt": False,
-        "truncation": "right",
+        "stride": STRIDES.get(model),
+        "add_generation_prompt": False if chat else None,
+        "truncation": "right" if chat else None,
         "image_check": "decode" if decode else "header",
         "numbering": "1-based array indexes"
         if source.suffix.lower() == ".json"
@@ -205,6 +251,8 @@ def audit(
         message = _render(data)
         (folder / "summary.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         (folder / "report.md").write_text(message, encoding="utf-8")
+        if html:
+            render_html(folder, data)
         if os.path.lexists(out):
             raise FileExistsError(f"Output already exists: {out}")
         folder.rename(out)

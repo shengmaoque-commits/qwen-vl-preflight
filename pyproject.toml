@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "qwen-vl-preflight"
-version = "0.1.0"
-description = "Locate image-token truncation in Qwen-VL fine-tuning data before training."
+version = "0.2.0"
+description = "Check local VLM datasets for broken inputs, duplicates and image-token truncation."
 readme = "README.md"
 license = {file = "LICENSE"}
 requires-python = ">=3.9"
@@ -20,6 +20,10 @@ Issues = "https://github.com/shengmaoque-commits/qwen-vl-preflight/issues"
 
 [project.scripts]
 qwen-vl-preflight = "qwen_vl_preflight.__main__:main"
+vlm-preflight = "qwen_vl_preflight.__main__:main"
+
+[tool.setuptools.package-data]
+qwen_vl_preflight = ["web/*.html", "web/*.js", "web/*.css"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

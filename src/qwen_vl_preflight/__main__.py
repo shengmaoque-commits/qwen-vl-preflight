@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from PIL import Image
 
 from .budget import STRIDES, LocalChat
+from .profiles import MODELS
 from .report import CUTS, audit
 
 
@@ -41,13 +42,18 @@ def demo_files(folder):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="Check Qwen-VL image examples before training.")
+    parser = argparse.ArgumentParser(description="Check local VLM image chats before training.")
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--demo", action="store_true", help="Run five local fixtures")
     inputs.add_argument("--data", type=Path, help="JSONL or JSON array of image chats")
     parser.add_argument("--root", type=Path, help="Image root (default: dataset directory)")
     parser.add_argument("--out", type=Path, required=True, help="New directory for diagnostics")
-    parser.add_argument("--model", choices=STRIDES, help="Model family (required for real data)")
+    parser.add_argument(
+        "--model", choices=MODELS, help="Default: generic quality checks, or qwen3-vl for --demo"
+    )
+    parser.add_argument(
+        "--no-html", action="store_true", help="Skip the interactive report for large scans"
+    )
     parser.add_argument("--min-pixels", type=int, help="Minimum area (Qwen3: 65536, Qwen2.5: 3136)")
     parser.add_argument("--max-pixels", type=int, nargs="+", help="One or more per-image area caps")
     parser.add_argument("--limit", type=int, nargs="+", help="One or more sequence limits")
@@ -63,16 +69,29 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.demo and args.root:
         parser.error("--root only applies to --data")
-    if args.data and not (args.model and args.max_pixels and args.limit):
-        parser.error("With --data, specify --model, --max-pixels and --limit")
-    model = args.model or "qwen3-vl"
-    minimum = args.min_pixels
-    if minimum is None:
-        minimum = 65536 if model == "qwen3-vl" else 3136
-    maxima = args.max_pixels or [1048576, 262144]
+    model = args.model or ("qwen3-vl" if args.demo else "generic")
+    if args.data and model != "generic" and not args.limit:
+        parser.error("Supply --limit to check sequence budgets")
+    if args.limit and min(args.limit) <= 0:
+        parser.error("Require positive limits")
     limits = args.limit or [1536]
-    if minimum <= 0 or any(k < minimum for k in maxima) or min(limits) <= 0:
-        parser.error("Require positive limits and 0 < min-pixels <= max-pixels")
+    if model in STRIDES:
+        if args.data and not args.max_pixels:
+            parser.error("Supply --max-pixels for Qwen models")
+        minimum = args.min_pixels
+        if minimum is None:
+            minimum = 65536 if model == "qwen3-vl" else 3136
+        maxima = args.max_pixels or [1048576, 262144]
+        if minimum <= 0 or any(k < minimum for k in maxima):
+            parser.error("Require 0 < min-pixels <= max-pixels")
+    else:
+        if args.max_pixels or args.min_pixels is not None or args.tokenizer:
+            parser.error("Pixel caps and --tokenizer require a Qwen model")
+        minimum, maxima = None, [None]
+        if model == "generic":
+            if args.limit:
+                parser.error("Choose a model to use --limit")
+            limits = [None]
     if len(set(maxima)) != len(maxima) or len(set(limits)) != len(limits):
         parser.error("Choose distinct limits and pixel caps")
     if args.data and args.data.suffix.lower() not in (".json", ".jsonl"):
@@ -87,6 +106,7 @@ def main(argv=None):
             "chat": chat,
             "decode": args.decode,
             "demo": args.demo,
+            "html": not args.no_html,
         }
         if args.demo:
             with TemporaryDirectory() as tmp:
@@ -97,7 +117,7 @@ def main(argv=None):
     except (ValueError, OSError) as exc:
         parser.error(str(exc))
     print(message)
-    print(f"Saved to {args.out / 'report.md'}")
+    print(f"Saved to {args.out / ('report.md' if args.no_html else 'report.html')}")
     overflow = any(
         case["counts"].get(status, 0)
         for case in data["scenarios"]

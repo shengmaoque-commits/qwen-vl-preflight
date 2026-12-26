@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VLM Preflight</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<header>
+  <div class="wrap top">
+    <div class="brand">
+      <svg width="34" height="34" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#5946df"/><path d="m7.5 19 10.5 6 10.5-6M7.5 24 18 30l10.5-6" stroke="white" stroke-opacity=".76" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none"/><path fill="white" d="m18 6 12 7-12 7-12-7z"/><path d="m14.5 13 2.3 2.1 4.8-4.5" stroke="#5946df" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none"/></svg>
+      VLM Preflight <span id="version"></span>
+    </div>
+    <div class="actions">
+      <span class="secure"><i data-icon="lock"></i><span data-t="offline"></span></span>
+      <button id="lang"><i data-icon="globe"></i><span data-t="lang"></span></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <noscript>Enable JavaScript to explore rows or read report.md and rows.csv.</noscript>
+  <div class="heading">
+    <div>
+      <div class="headline"><h1 data-t="title"></h1><span id="demo" data-t="demo"></span></div>
+      <div class="meta" id="meta"></div>
+    </div>
+    <button id="download" class="primary"><i data-icon="download"></i><span data-t="download"></span></button>
+  </div>
+  <section id="metrics"></section>
+  <div class="charts">
+    <section class="panel summary">
+      <div class="between"><h2 data-t="distribution"></h2><div id="settings">
+        <label id="cap-box"><span data-t="cap"></span><select id="cap"></select></label>
+        <label id="limit-box"><span data-t="limit"></span><select id="limit"></select></label>
+      </div></div>
+      <div id="bar"></div>
+      <div id="legend"></div>
+      <p id="note"></p>
+    </section>
+    <section class="panel issues">
+      <div class="between"><h2 data-t="common"></h2><span id="issue-count"></span></div>
+      <div id="ranking"></div>
+    </section>
+  </div>
+  <section class="panel results">
+    <div class="toolbar">
+      <div class="group"><h2 data-t="samples"></h2><span id="shown" aria-live="polite"></span></div>
+      <div class="filters">
+        <label class="query"><i data-icon="search"></i><input id="q" type="search" inputmode="numeric" autocomplete="off"></label>
+        <select id="status"></select><select id="flag"></select>
+        <button id="clear" data-t="reset"></button>
+      </div>
+    </div>
+    <div class="scroll">
+      <table>
+        <thead><tr id="columns"></tr></thead>
+        <tbody id="body"></tbody>
+      </table>
+    </div>
+    <div class="bottom"><span id="numbering"></span><nav>
+      <button id="prev"><i data-icon="left"></i></button><span id="page"></span>
+      <button id="next"><i data-icon="right"></i></button>
+    </nav></div>
+  </section>
+  <footer><i data-icon="lock"></i><span data-t="privacy"></span></footer>
+</main>
+<dialog id="dialog" aria-labelledby="detail-title">
+  <div class="between"><h2 id="detail-title"></h2><button id="close"><i data-icon="close"></i></button></div>
+  <div id="details"></div>
+</dialog>
+<script type="application/json" id="data"><!--DATA--></script>
+<script>/*JS*/</script>
+</body>
+</html>
