@@ -10,15 +10,20 @@ STRIDES = {"qwen2.5-vl": 28, "qwen3-vl": 32}
 MARKERS = ("<|vision_start|>", "<|image_pad|>", "<|vision_end|>")
 
 
-def grid(width, height, stride, minimum, maximum):
+def grid(width, height, stride, minimum, maximum, *, swift=False):
     """Calculate the merged image grid for the pinned Transformers resize policy."""
     if min(width, height) <= 0 or max(width, height) > 200 * min(width, height):
         raise Problem("aspect_ratio")
     cols, rows = round(width / stride), round(height / stride)
+    if swift:
+        cols, rows = max(1, cols), max(1, rows)
     area = cols * rows * stride**2
     if area > maximum:
         scale = math.sqrt(width * height / maximum)
-        cols, rows = (max(1, math.floor(side / scale / stride)) for side in (width, height))
+        cols, rows = (math.floor(side / scale / stride) for side in (width, height))
+        if swift and min(cols, rows) == 0:
+            raise Problem("invalid_resize")
+        cols, rows = max(1, cols), max(1, rows)
     elif area < minimum:
         scale = math.sqrt(minimum / (width * height))
         cols, rows = (math.ceil(side * scale / stride) for side in (width, height))
@@ -99,13 +104,13 @@ class LocalChat:
         return len(ids), starts
 
 
-def estimate(sizes, stride, minimum, maximum, layout):
+def estimate(sizes, stride, minimum, maximum, layout, *, swift=False):
     """Each unexpanded image marker is replaced by its merged patch count."""
     images = []
     extra = 0
     for index, (width, height) in enumerate(sizes, 1):
         try:
-            cols, rows = grid(width, height, stride, minimum, maximum)
+            cols, rows = grid(width, height, stride, minimum, maximum, swift=swift)
         except Problem as exc:
             raise Problem(exc.code, index) from None
         count = cols * rows

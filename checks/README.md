@@ -51,3 +51,18 @@ Open `showcase-report/report.html`. To run the browser regression locally, insta
 python -m pip install "playwright>=1.50,<2"
 python checks/check_report.py demo-report/report.html
 ```
+
+## Training config references
+
+The regular test suite runs the [recipe fixtures](../examples/recipes/README.md) against the [per-example measurements](training-reference.json). CI also runs the installed CLI for both configs and exercises their reports in offline Chrome.
+
+To regenerate these numbers, use a fresh Python 3.12 CPU environment. The last package installation loads only the two trainer distributions. The requirements file supplies dependencies for their conversion and image-processing functions. This environment is intended solely for the comparison.
+
+```sh
+python -m pip install torch==2.6.0 torchvision==0.21.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install . -r checks/recipe-dependencies.txt
+python -m pip install --no-deps llamafactory==0.9.5 ms-swift==4.6.2
+python checks/compare_recipes.py training-run.json
+```
+
+The script uses LLaMA-Factory's dataset registry, converters and Qwen plugins. For ms-swift it uses column renaming, in-memory batch preprocessing, template tag insertion and image scaling with qwen-vl-utils. It deliberately avoids writing Swift Arrow caches since the pinned LLaMA-Factory environment uses datasets 4.0.0. The comparison excludes deliberate file and placeholder errors. It checks message text, roles, ordered image references, final dimensions and image token counts for 26 conversations with 42 image occurrences. It does not compare trainer chat templates or post-truncation training labels.

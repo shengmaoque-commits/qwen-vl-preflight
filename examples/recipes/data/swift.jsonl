@@ -1,0 +1,7 @@
+{"question_text":"Compare <image> and <image>.","reply":"Both are solid colors.","photos":["images/a.png","images/b.png"],"history":[]}
+{"question_text":"Now compare <image>.","reply":"They differ.","photos":["images/tiny.png","images/wide.png"],"history":[["Look at <image>.","OK."]]}
+{"question_text":"Describe this.","reply":"Blue.","photos":["images/wide.png"],"history":[]}
+{"question_text":"Describe this.","reply":"Blue.","photos":["images/wide.png"],"history":[]}
+{"question_text":"比一比 <image> 和 <image>。","reply":"大小不同。","photos":["images/a.png","images/tiny.png"],"history":[]}
+{"question_text":"Describe <image>.","reply":"A color.","photos":["images/missing.png"],"history":[]}
+{"question_text":"Compare with <image>.","reply":"They differ.","photos":["images/a.png","images/b.png"],"history":[]}

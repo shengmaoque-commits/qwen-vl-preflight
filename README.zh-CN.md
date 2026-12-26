@@ -1,10 +1,10 @@
 # VLM Preflight · 多模态训练数据检查
 
-[English](README.md) · [下载交互演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html) · [逐行结果](examples/chat/rows.csv) · [逐图 token 区间](examples/chat/images.jsonl) · [验证方法](checks/README.md)
+[English](README.md) · [下载交互演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html) · [逐行结果](examples/chat/rows.csv) · [逐图 token 区间](examples/chat/images.jsonl) · [验证方法](checks/README.md)
 
 **在开训前找出缺图、占位符错误、重复样本和对话截断，定位到原始行号和图片序号。**
 
-直接[下载单文件 HTML 演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html)，双击打开即可试用，支持中英文切换。检查自己的数据时在本地运行命令。检查和浏览报告均可离线完成，无需模型权重、GPU 或网页服务器。原有包名和命令继续可用。
+直接[下载单文件 HTML 演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html)，双击打开即可试用，支持中英文切换。检查自己的数据时在本地运行命令。检查和浏览报告均可离线完成，无需模型权重、GPU 或网页服务器。原有包名和命令继续可用。
 
 ![120 条合成样本的本地交互报告](examples/overview.zh-CN.png)
 
@@ -18,6 +18,25 @@
 | `internvl3-hf` | 通用检查、448 像素分块配置下的图像长度下界 | `--limit` |
 
 LLaVA 1.5 按每图 576 个视觉 token 计算。InternVL3-HF 对应 Transformers 4.57.6 的 InternVLProcessor，按 1 至 12 个分块计算，多块时另加缩略图，每块或缩略图 256 个 token，每图另计两个边界标记。两者都未计算对话文本长度。其他预处理配置需要单独验证。
+
+## 直接读取 LLaMA-Factory 和 ms-swift 训练配置
+
+安装[最新版本](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/latest)或按下方说明从源码安装。在平时启动训练的目录中运行对应命令。检查工具无需安装两套训练框架。
+
+```powershell
+vlm-preflight --llamafactory train.yaml --out factory-report
+vlm-preflight --ms-swift args.json --out swift-report
+```
+
+两种入口都接受本地 YAML 或 JSON，可用 `--workdir` 指定训练时的工作目录。配置包含多个数据集时，每次用 `--dataset` 选一个，LLaMA-Factory 填注册名，ms-swift 填配置中的文件路径。
+
+- LLaMA-Factory 读取 `dataset_info.json` 中的本地文件、列名和角色映射，识别 Alpaca、ShareGPT 和纯文本消息的 OpenAI 格式。使用 `media_dir`、`cutoff_len`、`image_min_pixels` 和 `image_max_pixels`。
+- ms-swift 支持消息、问答和历史对话、列名映射、`max_length`、`max_pixels` 及 Qwen 的图像 token 上下限。自动补图片标记时会提醒检查图文顺序。
+- 报告展示训练策略和逐图缩放过程。使用本地 `--tokenizer` 时，按 HF 模板模拟右截断。实际训练器可能丢弃整行、保护视觉 token 或按轮分配长度。工具不模拟采样、打包和标签掩码。
+
+下载[带合成图片的示例包](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-recipes.zip)，解压进入目录，用上面的命令分别读取 `factory.yaml` 与 `swift.json`。也可直接下载 [LLaMA-Factory 报告](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/llamafactory-report.html)和 [ms-swift 报告](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/ms-swift-report.html)，双击打开。
+
+[框架对照结果](checks/training-reference.json)覆盖 26 条对话、42 次图片引用。使用 LLaMA-Factory 0.9.5 和 ms-swift 4.6.2 的实际预处理代码，逐条核对消息、图片顺序、处理后尺寸和视觉 token 数。
 
 ## 一个双图例子
 
@@ -70,7 +89,7 @@ python -m qwen_vl_preflight --data train.jsonl --root data --model qwen3-vl --to
 
 ## 数据格式
 
-`.jsonl` 按物理行逐行读取。`.json` 需要顶层数组，整个文件会读入内存。图片路径相对于 `--root`，默认根目录为标注文件所在目录。只接受根目录内的相对路径，不会访问图片 URL。
+`.jsonl` 按物理行逐行读取。`.json` 需要顶层数组，整个文件会读入内存。`--data` 模式只接受相对于 `--root` 的图片路径，默认根目录为标注文件所在目录。框架配置模式额外接受位于图片根目录内的本机绝对路径。不会访问图片 URL。
 
 ```json
 {"images":["a.png","b.png"],"messages":[{"role":"user","content":"Compare these <image> and <image>."},{"role":"assistant","content":"Done."}]}

@@ -15,6 +15,7 @@ from .budget import STRIDES, classify
 from .dashboard import render_html
 from .profiles import measure
 from .records import Problem, image_sizes, normalize, read_rows
+from .training_rows import training_row
 
 CUTS = ("split_image", "lost_image", "missing_vision_end", "tail_cut")
 COLUMNS = (
@@ -48,6 +49,29 @@ def _render(data):
         f"Profile: {cfg['model']}. Input checks: {cfg['image_check']}.",
         "",
     ]
+    if "recipe" in cfg:
+        recipe = cfg["recipe"]
+        lines += [
+            (
+                f"Training config: {recipe['name']} / {recipe['format']}. "
+                f"Training strategy: {recipe['training_strategy']}. Packing: {recipe['packing']}."
+            ),
+            (
+                "The audit covers the entire selected file before sampling or packing. "
+                "Chat estimates use the local HF template and simulate right truncation. "
+                "The trainer can use different templates and token selection rules."
+            ),
+            "",
+        ]
+        if recipe["processor_min_pixels"]:
+            lines += [
+                (
+                    "Max pixels below applies before processor resizing. "
+                    f"Processor area range: {recipe['processor_min_pixels']} to "
+                    f"{recipe['processor_max_pixels']} pixels."
+                ),
+                "",
+            ]
     if cfg["min_pixels"]:
         lines += [f"Minimum area per image: {cfg['min_pixels']} pixels.", ""]
     if complete:
@@ -85,7 +109,7 @@ def _render(data):
             "",
             (
                 f"Recovered counts examples that exceeded the sequence limit at the first "
-                f"cap ({cfg['max_pixels'][0]} pixels per image) and now fit at the same limit. "
+                f"cap ({cfg['max_pixels'][0] or 'unlimited'} pixels per image) and now fit at the same limit. "
                 "They are included in Fits."
             ),
             (
@@ -124,7 +148,7 @@ def _render(data):
     return "\n".join(lines) + "\n"
 
 
-def _scan(source, root, folder, settings, chat):
+def _scan(source, root, folder, settings, chat, recipe):
     totals = Counter()
     problems = Counter()
     maxima = settings["max_pixels"]
@@ -140,18 +164,28 @@ def _scan(source, root, folder, settings, chat):
         (folder / "quality.csv").open("w", encoding="utf-8", newline="") as metadata,
         (folder / "images.jsonl").open("w", encoding="utf-8") as details,
     ):
-        writer = csv.DictWriter(output, fieldnames=COLUMNS)
+        context = (
+            {"framework": recipe.framework, "training_strategy": recipe.strategy} if recipe else {}
+        )
+        writer = csv.DictWriter(output, fieldnames=(*COLUMNS, *context))
         writer.writeheader()
         checks = csv.DictWriter(metadata, fieldnames=quality.COLUMNS)
         checks.writeheader()
         for row_number, row in read_rows(source):
             totals["records"] += 1
             try:
-                messages, paths = normalize(row)
-                sizes = image_sizes(paths, root, settings["image_check"] == "decode")
+                flags = []
+                if recipe:
+                    messages, paths, flags = training_row(row, recipe)
+                else:
+                    messages, paths = normalize(row)
+                sizes = image_sizes(
+                    paths, root, settings["image_check"] == "decode", allow_absolute=bool(recipe)
+                )
                 layout = chat.layout(messages, len(sizes)) if chat else None
                 budgets = [
-                    measure(sizes, model, settings["min_pixels"], cap, layout) for cap in maxima
+                    measure(sizes, model, settings["min_pixels"], cap, layout, recipe=recipe)
+                    for cap in maxima
                 ]
             except Problem as exc:
                 checks.writerow({"row": row_number, "issue": exc.code})
@@ -161,12 +195,13 @@ def _scan(source, root, folder, settings, chat):
                         "status": "invalid",
                         "issue": exc.code,
                         "image_index": exc.image,
+                        **context,
                     }
                 )
                 problems[exc.code] += 1
                 continue
             totals["valid"] += 1
-            checks.writerow(quality_stats.check(row_number, messages, paths))
+            checks.writerow(quality_stats.check(row_number, messages, paths, extra_flags=flags))
             for cap, budget in zip(maxima, budgets):
                 details.write(json.dumps({"row": row_number, "max_pixels": cap, **budget}) + "\n")
                 for limit in limits:
@@ -187,6 +222,7 @@ def _scan(source, root, folder, settings, chat):
                             "image_tokens": budget["image_tokens"],
                             "minimum_length": budget["minimum_length"],
                             "sequence_length": budget["sequence_length"],
+                            **context,
                         }
                     )
     if not totals["records"]:
@@ -219,6 +255,7 @@ def audit(
     decode=False,
     demo=False,
     html=True,
+    recipe=None,
 ):
     """Stream JSONL. JSON arrays additionally require memory for the input list."""
     if os.path.lexists(out):
@@ -243,11 +280,13 @@ def audit(
         if source.suffix.lower() == ".json"
         else "1-based physical JSONL lines",
     }
+    if recipe:
+        settings["recipe"] = recipe.metadata()
     out.parent.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=out.parent) as tmp:
         folder = Path(tmp) / "report"
         folder.mkdir()
-        data = _scan(source, root.resolve(), folder, settings, chat)
+        data = _scan(source, root.resolve(), folder, settings, chat, recipe)
         message = _render(data)
         (folder / "summary.json").write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
         (folder / "report.md").write_text(message, encoding="utf-8")

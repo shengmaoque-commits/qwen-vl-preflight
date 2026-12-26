@@ -5,6 +5,51 @@ const cfg = summary.settings;
 const quality = cfg.mode === "quality";
 const chat = cfg.mode === "chat";
 const captions = {
+  swift_added_tags: ["Implicit image tags", "自动补图像标记"],
+  advice_swift_added_tags: [
+    "ms-swift prepends missing image tags to the first prompt. Check which image goes with which question.",
+    "ms-swift 会将缺少的图片标记补在首条提问前。请确认图片与提问仍然一一对应。",
+  ],
+  missing_column: ["Missing mapped column", "映射列缺失"],
+  invalid_history: ["Invalid history", "历史对话格式错误"],
+  ambiguous_columns: ["Ambiguous columns", "列名冲突"],
+  invalid_sft_dialog: ["Invalid SFT dialog", "训练对话不完整或顺序错误"],
+  unsupported_preference: ["Preference example", "暂不支持偏好数据"],
+  invalid_resize: ["Invalid resize", "缩放尺寸无效"],
+  turn_budget: ["Per-turn length allocation", "分轮分配长度"],
+  delete: ["Drop overlong rows", "丢弃超长样本"],
+  left: ["Left truncation", "左截断"],
+  right: ["Right truncation", "右截断"],
+  training: ["Trainer", "训练策略"],
+  packing: ["Packing enabled", "已配置样本打包"],
+  scope_recipe: [
+    "All rows in one local file, before sampling and packing.",
+    "检查单个本地文件中的全部样本，未模拟采样和打包。",
+  ],
+  scope_chat: [
+    "Lengths use the local HF chat template. Cuts simulate a right-side limit. The trainer may retain different tokens.",
+    "按本地 HF 模板计算长度，截断位置为右截断模拟。训练器实际保留的 token 可能不同。",
+  ],
+  area: ["Processor pixel range", "处理器像素范围"],
+  stages: ["Original → pre-resize → processor", "原图 → 预缩放 → 处理器"],
+  precap: ["Resize cap", "预缩放上限"],
+  simulation: ["Right-truncation simulation", "右截断模拟"],
+  risk_delete: [
+    "Rows at risk of being dropped at this limit: {n}.",
+    "当前上限下，有 {n} 条样本可能被丢弃。",
+  ],
+  risk_left: [
+    "Check {n} overlong samples against the trainer's left truncation.",
+    "请按训练器的左截断规则复核 {n} 条超长样本。",
+  ],
+  risk_right: [
+    "Check how the trainer preserves image tokens in {n} overlong samples.",
+    "请复核训练器如何保留 {n} 条超长样本中的视觉 token。",
+  ],
+  risk_turn_budget: [
+    "Check per-turn allocation for {n} overlong samples.",
+    "请按分轮预算复核 {n} 条超长样本。",
+  ],
   offline: ["Local report", "本地报告"],
   lang: ["中文", "English"],
   title: ["Dataset overview", "数据集概览"],
@@ -321,6 +366,9 @@ function overview() {
     $("bar").append(part);
   }
   $("note").textContent = recovered ? t("restored_h", recovered) : t("p_" + cfg.mode, current.limit);
+  if (cfg.recipe && overflow) {
+    $("note").prepend(t("risk_" + cfg.recipe.training_strategy, overflow) + " ");
+  }
   const top = { ...issues };
   for (const [k, n] of Object.entries(counts)) if (n && isOver(k)) top[k] = n;
   const order = Object.keys(top).sort((a, b) => top[b] - top[a]);
@@ -397,6 +445,10 @@ function inspect(r) {
   const box = $("details");
   $("detail-title").textContent = t("row") + " #" + r.row;
   box.replaceChildren(outcome(status));
+  if (cfg.recipe && chat && isOver(status)) {
+    box.append(" · " + t("simulation"));
+    box.append(node("p", "muted", t("training") + " · " + t(cfg.recipe.training_strategy)));
+  }
   if (index) box.append("  ·  " + t("img") + " " + index);
   if (r.issue) box.append(node("p", "", t(r.issue) + "  ·  " + r.issue));
   const help = ["advice_" + r.issue, "advice_" + status, "p_" + cfg.mode].find((k) => captions[k]);
@@ -435,6 +487,10 @@ function inspect(r) {
       );
       card.append(heading);
       let size = im.width + " × " + im.height;
+      if (im.prepared_width) {
+        card.append(node("div", "muted", t("stages")));
+        size += " → " + im.prepared_width + " × " + im.prepared_height;
+      }
       if (im.resized_width) size += " → " + im.resized_width + " × " + im.resized_height;
       if (im.tiles)
         size +=
@@ -469,7 +525,8 @@ function inspect(r) {
 }
 function download() {
   const lines = [
-    "row,model,max_pixels,limit,status,issue,flags,duplicate_of,image_index,images,turns,image_tokens,minimum_length,sequence_length",
+    "row,model,max_pixels,limit,status,issue,flags,duplicate_of,image_index,images,turns,image_tokens,minimum_length,sequence_length" +
+      (cfg.recipe ? ",framework,training_strategy" : ""),
   ];
   // Fields contain only counts and internal codes. Never include input strings.
   for (const r of results) {
@@ -490,6 +547,7 @@ function download() {
         b?.image_tokens,
         b?.minimum_length,
         b?.sequence_length,
+        ...(cfg.recipe ? [cfg.recipe.name, cfg.recipe.training_strategy] : []),
       ].join(","),
     );
   }
@@ -512,6 +570,22 @@ function refresh() {
   for (const key of ["q", "status", "flag", "prev", "next", "close", "cap", "limit"])
     $(key).setAttribute("aria-label", t(key));
   $("q").placeholder = t("q");
+  if (cfg.recipe) {
+    const r = cfg.recipe;
+    $("protocol").hidden = false;
+    const name = r.name === "llamafactory" ? "LLaMA-Factory" : "ms-swift";
+    $("source").textContent = name + " · " + r.format;
+    $("policy").textContent = [t("training"), t(r.training_strategy), r.packing ? t("packing") : ""]
+      .filter(Boolean)
+      .join(" · ");
+    const scope = [t("scope_recipe")];
+    if (chat) scope.push(t("scope_chat"));
+    if (r.processor_min_pixels) {
+      scope.push(t("area") + " " + fmt(r.processor_min_pixels) + " – " + fmt(r.processor_max_pixels));
+      $("cap-box").querySelector("span").textContent = t("precap");
+    }
+    $("scope").textContent = scope.join(" ");
+  }
   $("numbering").textContent = t(cfg.numbering.includes("JSONL") ? "lines" : "indexes");
   const states = [
     "help",
@@ -544,7 +618,7 @@ opts(
   $("limit"),
   cfg.limits.map((n, i) => [i, fmt(n)]),
 );
-$("cap-box").hidden = cfg.min_pixels === null;
+$("cap-box").hidden = cfg.max_pixels[0] === null;
 $("limit-box").hidden = quality;
 $("settings").hidden = quality;
 $("cap").onchange = $("limit").onchange = overview;

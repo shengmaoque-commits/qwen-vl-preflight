@@ -1,0 +1,2 @@
+{"task":"Describe <image>.","detail":"Use one word.","reply":"Blue.","prior":[],"photos":["wide.png"]}
+{"task":"Compare <image>.","detail":"Use a sentence.","reply":"They differ.","prior":[["Look at <image>.","OK."]],"photos":["tiny.png","b.png"]}

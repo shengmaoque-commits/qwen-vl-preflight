@@ -1,0 +1,11 @@
+{
+  "model": "Qwen/Qwen3-VL-2B-Instruct",
+  "dataset": ["data/swift.jsonl"],
+  "columns": {"question_text": "query", "reply": "response", "photos": "images"},
+  "max_length": 1024,
+  "max_pixels": 589824,
+  "model_kwargs": {"image_min_token_num": 4, "image_max_token_num": 1024},
+  "truncation_strategy": "delete",
+  "packing": false,
+  "output_dir": "output/swift"
+}

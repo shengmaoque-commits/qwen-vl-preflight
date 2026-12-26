@@ -135,13 +135,20 @@ def normalize(row):
     return messages, paths
 
 
-def image_sizes(paths, root: Path, decode=False):
+def image_sizes(paths, root: Path, decode=False, *, allow_absolute=False):
     """Read local files inside the selected root. Never fetch image URLs."""
     sizes = []
     for i, name in enumerate(paths, 1):
         if not isinstance(name, str) or not name.strip() or "\0" in name:
             raise Problem("invalid_image_path", i)
-        if ":" in name or name.startswith(("/", "\\")) or PureWindowsPath(name).drive:
+        local_absolute = allow_absolute and Path(name).is_absolute()
+        if name.startswith(("//", "\\\\")) or (
+            local_absolute and ":" in name[len(Path(name).drive) :]
+        ):
+            raise Problem("nonlocal_path", i)
+        if not local_absolute and (
+            ":" in name or name.startswith(("/", "\\")) or PureWindowsPath(name).drive
+        ):
             raise Problem("nonlocal_path", i)
         try:
             file = (root / name).resolve()

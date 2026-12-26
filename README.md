@@ -1,15 +1,15 @@
 # VLM Preflight
 
 [![Tests](https://github.com/shengmaoque-commits/qwen-vl-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/shengmaoque-commits/qwen-vl-preflight/actions/workflows/tests.yml)
-[中文指南](README.zh-CN.md) · [Download the interactive demo](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html) · [Example rows](examples/chat/rows.csv) · [Reference checks](checks/README.md)
+[中文指南](README.zh-CN.md) · [Download the interactive demo](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html) · [Example rows](examples/chat/rows.csv) · [Reference checks](checks/README.md)
 
 **Catch broken image chats, repeated training samples and truncated images before fine-tuning.**
 
 Check local JSONL or JSON on CPU. Open the generated `report.html` in a browser, select a budget, inspect a row and export the matching rows as CSV. The scanner and report work offline with no GPU, model weights or web server. The original package and `qwen-vl-preflight` command still work.
 
-[![Offline report showing 25 split images and 8 truncated replies out of 120 synthetic chats](examples/overview.png)](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html)
+[![Offline report showing 25 split images and 8 truncated replies out of 120 synthetic chats](examples/overview.png)](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html)
 
-**Try it without installation.** Download the [single HTML file](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.2.0/vlm-preflight-demo.html) and open it locally. Select **Split image**, then inspect row 1. Switching the pixel cap to 524,288 clears those 25 split images. Reset the filter to see that 10 sequences still lose their tails. The 120 examples are synthetic.
+**Try it without installation.** Download the [single HTML file](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html) and open it locally. Select **Split image**, then inspect row 1. Switching the pixel cap to 524,288 clears those 25 split images. Reset the filter to see that 10 sequences still lose their tails. The 120 examples are synthetic.
 
 | Profile | What it checks | Required budget options for real data |
 | --- | --- | --- |
@@ -17,6 +17,23 @@ Check local JSONL or JSON on CPU. Open the generated `report.html` in a browser,
 | `qwen3-vl`, `qwen2.5-vl` | Quality and visual lower bound. Add a local `--tokenizer` for chat lengths and image spans | `--max-pixels`, `--limit` |
 | `llava-1.5` | Quality and visual lower bound for the 336 px CLIP crop | `--limit` |
 | `internvl3-hf` | Quality and visual lower bound for the HF 448 px tile profile | `--limit` |
+
+## Scan a LLaMA-Factory or ms-swift training config
+
+Install the [latest release](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/latest) or use the source install below. From the directory where you normally launch training, run the matching command. Neither trainer is required.
+
+```sh
+vlm-preflight --llamafactory train.yaml --out factory-report
+vlm-preflight --ms-swift args.json --out swift-report
+```
+
+Both accept local YAML or JSON. For a mixed LLaMA-Factory recipe, add `--dataset mllm_demo` to select a registered image dataset. For multiple ms-swift inputs, pass one listed path. Set `--workdir` if you launch the scan from another directory. Add `--tokenizer` for a trusted local Qwen template.
+
+The adapters read the training settings, align messages and follow the Qwen image resize steps. The HTML shows the configured trainer strategy alongside a separate right-truncation simulation. Real trainers may drop rows, protect image tokens or allocate a budget by turn. Packing, template rewriting and label masking are outside the simulation.
+
+[Ready-to-run fixtures](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-recipes.zip) · [Config guide](examples/recipes/README.md) · [LLaMA-Factory report](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/llamafactory-report.html) · [ms-swift report](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/ms-swift-report.html)
+
+The [recorded comparison](checks/training-reference.json) covers 26 conversations and 42 image occurrences against LLaMA-Factory 0.9.5 and ms-swift 4.6.2 on synthetic data with two Qwen profiles. The checks cover message alignment, image order, processed dimensions and visual token counts.
 
 ## What does a cut look like?
 
@@ -73,7 +90,7 @@ Use trusted local files. Include `tokenizer.json`, `tokenizer_config.json` and t
 
 ## Input formats
 
-JSONL streams one row at a time. A `.json` file must contain an array and is read into memory. All image references must be relative paths inside `--root`, which defaults to the annotation file's parent. Remote URLs and absolute paths are rejected. Paths are resolved locally. The tool does not edit the dataset.
+JSONL streams one row at a time. A `.json` file must contain an array and is read into memory. With `--data`, use paths relative to `--root`, which defaults to the annotation file's parent. Config scans also accept absolute local image paths inside their image root. Remote URLs are rejected. The tool does not edit the dataset.
 
 ```json
 {"images":["a.png","b.png"],"messages":[{"role":"user","content":"Compare these <image> and <image>."},{"role":"assistant","content":"Done."}]}

@@ -7,7 +7,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 
-def check(report):
+def check(report, *recipes):
     errors = []
     with sync_playwright() as p:
         browser = p.chromium.launch(channel="chrome", headless=True)
@@ -41,10 +41,27 @@ def check(report):
         assert page.locator("#shown").inner_text() == "1 / 5"
         page.locator("#clear").click()
         assert page.locator("tr[data-row]").count() == 5
+        for path in recipes:
+            page.goto(path.resolve().as_uri())
+            page.locator("#lang").click()
+            assert page.locator("#protocol").is_visible()
+            assert page.evaluate("document.body.scrollWidth") <= 390
+            page.locator("tr[data-row='2'] button").click()
+            assert page.locator("#details .image").count() == 2
+            assert "预缩放" in page.locator("#details").inner_text()
+            page.keyboard.press("Escape")
+            if "ms-swift" in page.locator("#source").inner_text():
+                assert "丢弃" in page.locator("#policy").inner_text()
+                page.locator("#flag").select_option("swift_added_tags")
+                assert page.locator("#shown").inner_text() == "3 / 7"
+            else:
+                assert "分轮" in page.locator("#policy").inner_text()
+                page.locator("#flag").select_option("placeholder_mismatch")
+                assert page.locator("#shown").inner_text() == "1 / 7"
         assert not errors, errors
         browser.close()
     print("Offline dashboard, filters, export, mobile and language switch passed.")
 
 
 if __name__ == "__main__":
-    check(Path(sys.argv[1]))
+    check(*map(Path, sys.argv[1:]))

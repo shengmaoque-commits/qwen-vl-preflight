@@ -32,11 +32,16 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: qwen-vl-preflight --demo --out demo-report
       - run: vlm-preflight --demo --model generic --out quality-report
+      - name: Scan LLaMA-Factory and ms-swift configs with the installed package
+        run: |
+          python examples/recipes/make_images.py
+          vlm-preflight --llamafactory examples/recipes/factory.yaml --workdir examples/recipes --out factory-report
+          vlm-preflight --ms-swift examples/recipes/swift.json --workdir examples/recipes --out swift-report
       - name: Check offline dashboard in Chrome
         if: matrix.os == 'ubuntu-latest'
         run: |
           python -m pip install "playwright>=1.50,<2"
-          python checks/check_report.py demo-report/report.html
+          python checks/check_report.py demo-report/report.html factory-report/report.html swift-report/report.html
 
   chat:
     runs-on: ubuntu-24.04

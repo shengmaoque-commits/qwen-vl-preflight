@@ -1,0 +1,504 @@
+{
+  "versions": {
+    "llamafactory": "0.9.5",
+    "ms-swift": "4.6.2",
+    "qwen-vl-utils": "0.0.14",
+    "transformers": "4.57.6",
+    "torch": "2.6.0+cpu",
+    "torchvision": "0.21.0+cpu",
+    "datasets": "4.0.0"
+  },
+  "matched": {
+    "conversations": 26,
+    "image_occurrences": 42
+  },
+  "image_columns": [
+    "width",
+    "height",
+    "visual_tokens"
+  ],
+  "cases": [
+    {
+      "dataset": "comparisons",
+      "row": 1,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          832,
+          704,
+          572
+        ],
+        [
+          864,
+          672,
+          567
+        ]
+      ],
+      "visual_tokens": 1139
+    },
+    {
+      "dataset": "comparisons",
+      "row": 2,
+      "model": "qwen3-vl",
+      "turns": 4,
+      "flags": [],
+      "images": [
+        [
+          256,
+          288,
+          72
+        ],
+        [
+          800,
+          416,
+          325
+        ]
+      ],
+      "visual_tokens": 397
+    },
+    {
+      "dataset": "comparisons",
+      "row": 3,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          800,
+          416,
+          325
+        ]
+      ],
+      "visual_tokens": 325
+    },
+    {
+      "dataset": "comparisons",
+      "row": 4,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          800,
+          416,
+          325
+        ]
+      ],
+      "visual_tokens": 325
+    },
+    {
+      "dataset": "comparisons",
+      "row": 5,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          832,
+          704,
+          572
+        ],
+        [
+          256,
+          288,
+          72
+        ]
+      ],
+      "visual_tokens": 644
+    },
+    {
+      "dataset": "instructions",
+      "row": 1,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          800,
+          416,
+          325
+        ]
+      ],
+      "visual_tokens": 325
+    },
+    {
+      "dataset": "instructions",
+      "row": 2,
+      "model": "qwen3-vl",
+      "turns": 4,
+      "flags": [],
+      "images": [
+        [
+          256,
+          288,
+          72
+        ],
+        [
+          864,
+          672,
+          567
+        ]
+      ],
+      "visual_tokens": 639
+    },
+    {
+      "dataset": "swift",
+      "row": 1,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          832,
+          704,
+          572
+        ],
+        [
+          864,
+          672,
+          567
+        ]
+      ],
+      "visual_tokens": 1139
+    },
+    {
+      "dataset": "swift",
+      "row": 2,
+      "model": "qwen3-vl",
+      "turns": 4,
+      "flags": [],
+      "images": [
+        [
+          64,
+          96,
+          6
+        ],
+        [
+          800,
+          416,
+          325
+        ]
+      ],
+      "visual_tokens": 331
+    },
+    {
+      "dataset": "swift",
+      "row": 3,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [
+        "swift_added_tags"
+      ],
+      "images": [
+        [
+          800,
+          416,
+          325
+        ]
+      ],
+      "visual_tokens": 325
+    },
+    {
+      "dataset": "swift",
+      "row": 4,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [
+        "swift_added_tags"
+      ],
+      "images": [
+        [
+          800,
+          416,
+          325
+        ]
+      ],
+      "visual_tokens": 325
+    },
+    {
+      "dataset": "swift",
+      "row": 5,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          832,
+          704,
+          572
+        ],
+        [
+          64,
+          96,
+          6
+        ]
+      ],
+      "visual_tokens": 578
+    },
+    {
+      "dataset": "swift",
+      "row": 7,
+      "model": "qwen3-vl",
+      "turns": 2,
+      "flags": [
+        "swift_added_tags"
+      ],
+      "images": [
+        [
+          832,
+          704,
+          572
+        ],
+        [
+          864,
+          672,
+          567
+        ]
+      ],
+      "visual_tokens": 1139
+    },
+    {
+      "dataset": "comparisons",
+      "row": 1,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          812,
+          728,
+          754
+        ],
+        [
+          868,
+          672,
+          744
+        ]
+      ],
+      "visual_tokens": 1498
+    },
+    {
+      "dataset": "comparisons",
+      "row": 2,
+      "model": "qwen2.5-vl",
+      "turns": 4,
+      "flags": [],
+      "images": [
+        [
+          56,
+          84,
+          6
+        ],
+        [
+          812,
+          420,
+          435
+        ]
+      ],
+      "visual_tokens": 441
+    },
+    {
+      "dataset": "comparisons",
+      "row": 3,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          812,
+          420,
+          435
+        ]
+      ],
+      "visual_tokens": 435
+    },
+    {
+      "dataset": "comparisons",
+      "row": 4,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          812,
+          420,
+          435
+        ]
+      ],
+      "visual_tokens": 435
+    },
+    {
+      "dataset": "comparisons",
+      "row": 5,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          812,
+          728,
+          754
+        ],
+        [
+          56,
+          84,
+          6
+        ]
+      ],
+      "visual_tokens": 760
+    },
+    {
+      "dataset": "instructions",
+      "row": 1,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          812,
+          420,
+          435
+        ]
+      ],
+      "visual_tokens": 435
+    },
+    {
+      "dataset": "instructions",
+      "row": 2,
+      "model": "qwen2.5-vl",
+      "turns": 4,
+      "flags": [],
+      "images": [
+        [
+          56,
+          84,
+          6
+        ],
+        [
+          868,
+          672,
+          744
+        ]
+      ],
+      "visual_tokens": 750
+    },
+    {
+      "dataset": "swift",
+      "row": 1,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          812,
+          728,
+          754
+        ],
+        [
+          868,
+          672,
+          744
+        ]
+      ],
+      "visual_tokens": 1498
+    },
+    {
+      "dataset": "swift",
+      "row": 2,
+      "model": "qwen2.5-vl",
+      "turns": 4,
+      "flags": [],
+      "images": [
+        [
+          56,
+          84,
+          6
+        ],
+        [
+          812,
+          420,
+          435
+        ]
+      ],
+      "visual_tokens": 441
+    },
+    {
+      "dataset": "swift",
+      "row": 3,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [
+        "swift_added_tags"
+      ],
+      "images": [
+        [
+          812,
+          420,
+          435
+        ]
+      ],
+      "visual_tokens": 435
+    },
+    {
+      "dataset": "swift",
+      "row": 4,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [
+        "swift_added_tags"
+      ],
+      "images": [
+        [
+          812,
+          420,
+          435
+        ]
+      ],
+      "visual_tokens": 435
+    },
+    {
+      "dataset": "swift",
+      "row": 5,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [],
+      "images": [
+        [
+          812,
+          728,
+          754
+        ],
+        [
+          56,
+          84,
+          6
+        ]
+      ],
+      "visual_tokens": 760
+    },
+    {
+      "dataset": "swift",
+      "row": 7,
+      "model": "qwen2.5-vl",
+      "turns": 2,
+      "flags": [
+        "swift_added_tags"
+      ],
+      "images": [
+        [
+          812,
+          728,
+          754
+        ],
+        [
+          868,
+          672,
+          744
+        ]
+      ],
+      "visual_tokens": 1498
+    }
+  ]
+}

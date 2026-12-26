@@ -13,8 +13,8 @@ class Quality:
         self.flags = Counter()
         self.warned = self.images = self.multi_image = 0
 
-    def check(self, row, messages, paths):
-        flags = []
+    def check(self, row, messages, paths, *, extra_flags=()):
+        flags = list(extra_flags)
         roles = [turn["role"] for turn in messages if turn["role"] != "system"]
         if roles[-1] != "assistant":
             flags.append("missing_reply")

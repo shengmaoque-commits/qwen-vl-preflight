@@ -9,3 +9,7 @@ dist/
 local/
 demo-report/
 preflight-report/
+examples/recipes/images/
+quality-report/
+factory-report/
+swift-report/

@@ -1,0 +1,25 @@
+{
+  "comparisons": {
+    "file_name": "pairs.jsonl",
+    "formatting": "sharegpt",
+    "columns": {"messages": "dialog", "images": "photos"},
+    "tags": {
+      "role_tag": "speaker",
+      "content_tag": "body",
+      "user_tag": "person",
+      "assistant_tag": "model",
+      "system_tag": "system"
+    }
+  },
+  "instructions": {
+    "file_name": "instructions.jsonl",
+    "formatting": "alpaca",
+    "columns": {
+      "prompt": "task",
+      "query": "detail",
+      "response": "reply",
+      "history": "prior",
+      "images": "photos"
+    }
+  }
+}

@@ -9,6 +9,7 @@ from PIL import Image
 
 from .budget import STRIDES, LocalChat
 from .profiles import MODELS
+from .recipes import load_recipe
 from .report import CUTS, audit
 
 
@@ -46,7 +47,19 @@ def main(argv=None):
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--demo", action="store_true", help="Run five local fixtures")
     inputs.add_argument("--data", type=Path, help="JSONL or JSON array of image chats")
-    parser.add_argument("--root", type=Path, help="Image root (default: dataset directory)")
+    inputs.add_argument(
+        "--llamafactory", type=Path, metavar="CONFIG", help="LLaMA-Factory SFT YAML or JSON"
+    )
+    inputs.add_argument("--ms-swift", type=Path, metavar="CONFIG", help="ms-swift SFT YAML or JSON")
+    parser.add_argument(
+        "--dataset", help="One configured dataset name (LLaMA-Factory) or file (ms-swift)"
+    )
+    parser.add_argument(
+        "--workdir",
+        type=Path,
+        help="Training working directory for paths inside a config (default: current directory)",
+    )
+    parser.add_argument("--root", type=Path, help="Override the local image root")
     parser.add_argument("--out", type=Path, required=True, help="New directory for diagnostics")
     parser.add_argument(
         "--model", choices=MODELS, help="Default: generic quality checks, or qwen3-vl for --demo"
@@ -67,11 +80,30 @@ def main(argv=None):
         "--strict", action="store_true", help="Exit 1 on invalid rows or any overflow"
     )
     args = parser.parse_args(argv)
+    recipe = None
+    if args.llamafactory or args.ms_swift:
+        try:
+            recipe = load_recipe(args)
+        except (ValueError, OSError, RuntimeError) as exc:
+            parser.error(str(exc))
+        args.data, args.root, args.model = recipe.source, recipe.root, recipe.model
+        if args.model != "generic" and not args.limit and recipe.limit:
+            args.limit = [recipe.limit]
+        if args.model in STRIDES:
+            if args.ms_swift and args.min_pixels is not None:
+                parser.error("For ms-swift set image_min_token_num in model_kwargs")
+            args.max_pixels = args.max_pixels or [recipe.maximum]
+            if args.min_pixels is None:
+                args.min_pixels = recipe.minimum
+    elif args.dataset is not None or args.workdir:
+        parser.error("--dataset and --workdir require a training config")
     if args.demo and args.root:
-        parser.error("--root only applies to --data")
+        parser.error("--root cannot be used with --demo")
     model = args.model or ("qwen3-vl" if args.demo else "generic")
     if args.data and model != "generic" and not args.limit:
-        parser.error("Supply --limit to check sequence budgets")
+        parser.error(
+            "Supply --limit to check sequence budgets, or --model generic for quality only"
+        )
     if args.limit and min(args.limit) <= 0:
         parser.error("Require positive limits")
     limits = args.limit or [1536]
@@ -79,10 +111,12 @@ def main(argv=None):
         if args.data and not args.max_pixels:
             parser.error("Supply --max-pixels for Qwen models")
         minimum = args.min_pixels
-        if minimum is None:
+        if minimum is None and not recipe:
             minimum = 65536 if model == "qwen3-vl" else 3136
         maxima = args.max_pixels or [1048576, 262144]
-        if minimum <= 0 or any(k < minimum for k in maxima):
+        if (minimum is not None and minimum <= 0) or any(
+            k is not None and k < (minimum or 1) for k in maxima
+        ):
             parser.error("Require 0 < min-pixels <= max-pixels")
     else:
         if args.max_pixels or args.min_pixels is not None or args.tokenizer:
@@ -107,6 +141,7 @@ def main(argv=None):
             "decode": args.decode,
             "demo": args.demo,
             "html": not args.no_html,
+            "recipe": recipe,
         }
         if args.demo:
             with TemporaryDirectory() as tmp:

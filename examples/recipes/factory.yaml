@@ -1,0 +1,11 @@
+stage: sft
+model_name_or_path: Qwen/Qwen3-VL-2B-Instruct
+template: qwen3_vl_nothink
+dataset_dir: data
+media_dir: images
+dataset: comparisons
+cutoff_len: 1024
+image_min_pixels: 1024
+image_max_pixels: 589824
+packing: false
+output_dir: output/factory

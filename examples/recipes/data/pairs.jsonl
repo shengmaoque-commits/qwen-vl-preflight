@@ -1,0 +1,7 @@
+{"dialog":[{"speaker":"person","body":"Compare <image> and <image>."},{"speaker":"model","body":"Both are solid colors."}],"photos":["a.png","b.png"]}
+{"dialog":[{"speaker":"person","body":"Look at <image>."},{"speaker":"model","body":"OK."},{"speaker":"person","body":"Now compare <image>."},{"speaker":"model","body":"They differ."}],"photos":["tiny.png","wide.png"]}
+{"dialog":[{"speaker":"person","body":"Describe <image>."},{"speaker":"model","body":"Blue."}],"photos":["wide.png"]}
+{"dialog":[{"speaker":"person","body":"Describe <image>."},{"speaker":"model","body":"Blue."}],"photos":["wide.png"]}
+{"dialog":[{"speaker":"person","body":"比一比 <image> 和 <image>。"},{"speaker":"model","body":"大小不同。"}],"photos":["a.png","tiny.png"]}
+{"dialog":[{"speaker":"person","body":"Describe <image>."},{"speaker":"model","body":"A color."}],"photos":["missing.png"]}
+{"dialog":[{"speaker":"person","body":"Describe <image> and <image>."},{"speaker":"model","body":"A color."}],"photos":["a.png"]}
