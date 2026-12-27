@@ -4,7 +4,7 @@ These are scanner inputs with synthetic rows, including deliberate errors. Keep 
 
 ## Try both adapters
 
-Install VLM Preflight 0.3.0 or newer. Run the commands in the directory containing this file. If you checked out the repository, first run `python make_images.py` to generate four solid-color PNGs. The [release ZIP](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-recipes.zip) already includes these images.
+Install VLM Preflight 0.3.0 or newer. Run the commands in the directory containing this file. If you checked out the repository, first run `python make_images.py` to generate four solid-color PNGs. The [release ZIP](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/vlm-preflight-recipes.zip) already includes these images.
 
 ```sh
 vlm-preflight --llamafactory factory.yaml --out factory-report
@@ -34,3 +34,32 @@ Pass a local YAML or JSON file. The config argument and CLI paths such as `--out
 The Qwen profiles first apply the trainer resize step. LLaMA-Factory defaults to 1,024–589,824 pixels before resizing again with the two reference checkpoints' processor bounds. For ms-swift, top-level `max_pixels` is an optional preliminary resize. The Qwen processor then uses `model_kwargs.image_min_token_num` and `image_max_token_num`, defaulting to 4 and 16,384. Legacy `min_pixels` and `max_pixels` inside `model_kwargs` are converted to whole visual tokens when token limits are absent. External environment overrides and custom processors are not read.
 
 This is a scan of the complete selected file before sampling, splitting or packing. The optional chat check applies the supplied HF template and simulates right truncation. **A split image in this simulation does not establish that the trainer actually splits an image.** LLaMA-Factory allocates lengths by turn. ms-swift can discard or trim overlong rows and protect some tokens. Both the CLI and browser CSV include the framework and configured strategy. Compare the trainer's actual inputs before removing data.
+
+## Estimate retained labels
+
+For v0.4.0 and later, install the chat extra and point to a local Qwen3-VL-2B-Instruct tokenizer directory. To reproduce the downloadable reports, run
+
+```sh
+vlm-preflight --llamafactory factory.yaml --tokenizer ../Qwen3-VL-2B-Instruct --check-labels --max-pixels 589824 262144 --limit 1024 1150 1163 2048 --out factory-labels
+vlm-preflight --ms-swift swift.json --tokenizer ../Qwen3-VL-2B-Instruct --check-labels --max-pixels 589824 262144 --limit 1024 1150 1163 2048 --out swift-labels
+```
+
+The ZIP also contains `swift-right.json`, a copy of `swift.json` with `truncation_strategy` set to `right`. Use that file in the second command and choose a fresh output directory to compare. The first two-image row illustrates why image counts alone can miss a problem. At 1,150, the right policy retains both complete images and zero labels. At 1,163, the full prompt and all seven labels fit.
+
+| Framework | Qwen3-VL Instruct | Qwen2.5-VL Instruct | Policy |
+| --- | --- | --- | --- |
+| LLaMA-Factory 0.9.5 | `qwen3_vl_nothink` | `qwen2_vl` | Allocate space per turn and keep prompt and response prefixes |
+| ms-swift 4.6.2 | `qwen3_vl` | `qwen2_5_vl` | Delete the row or retain all image pads and a left or right window of the other tokens |
+
+Use the standard tokenizer for the indicated family. The flag selects the training profile's prompt and reply boundaries, independent of the local HF chat template. The estimate assumes complete alternating user and assistant turns, default assistant-only supervision, no reasoning blocks, and no packing. Custom plugins, altered tokenizers, nonstandard masks, collator changes, resampling and trainer environment overrides are outside the reference.
+
+The supervision mode uses schema 3. Each evaluated row has one of `fits`, `truncated` and `dropped`. The first two contribute retained labels to the total. A dropped row contributes only to the denominator and its retained counts are blank in CSV. Invalid records are excluded. Counts include all non-ignored causal targets after position zero, including any supervised closing tokens. These counts cannot measure answer quality.
+
+| Training flag | Meaning |
+| --- | --- |
+| `no_labels` | A sequence remains, with no supervised targets. |
+| `partial_labels` | Only some supervised targets remain. |
+| `incomplete_image` | An image lost pads or a start or end marker. |
+| `still_over` | The selected sequence is longer than the limit because of protected image pads. |
+
+Flags can overlap. In `images.jsonl`, each row and pixel cap has one `retention` entry per requested limit in order. Its `images` list follows input image order and gives retained pad counts plus two booleans for the vision markers. The original spans refer to the full input. `summary.json` records the longest uncut sequence and label totals per scenario. Check the model's supported context before increasing a limit.

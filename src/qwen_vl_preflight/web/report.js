@@ -3,8 +3,49 @@ const $ = (id) => document.getElementById(id);
 const { summary, rows } = JSON.parse($("data").textContent);
 const cfg = summary.settings;
 const quality = cfg.mode === "quality";
-const chat = cfg.mode === "chat";
+const training = cfg.mode === "supervision";
+const chat = cfg.mode === "chat" || training;
 const captions = {
+  supervision: ["SFT label estimate", "监督标签预估"],
+  labels: ["Labels kept / total", "标签保留 / 总数"],
+  longest: ["Longest uncut input", "最长完整序列"],
+  retained: ["After cutoff", "截断后"],
+  delimiters: ["Start / end markers", "起始 / 结束标记"],
+  dropped: ["Dropped", "整行丢弃"],
+  truncated: ["Truncated", "已截断"],
+  no_labels: ["No labels left", "监督标签归零"],
+  partial_labels: ["Partial labels", "监督标签减少"],
+  incomplete_image: ["Incomplete image block", "图像块不完整"],
+  still_over: ["Still over limit", "截断后仍超长"],
+  unsupported_template_tag: ["Unsupported template tag", "暂不支持该模板标记"],
+  scope_supervision: [
+    "Estimated with the reference trainer rules. Counts include supervised reply delimiters.",
+    "按参考版本的训练规则预估，标签数包含参与监督的回复结束标记和换行。",
+  ],
+  p_supervision: [
+    "At {n} tokens, review retained labels and both image markers. Dropped rows have no output sequence.",
+    "当前上限为 {n}。请复核保留的监督标签和图像边界标记，整行丢弃时没有输出序列。",
+  ],
+  advice_dropped: [
+    "This row exceeds the limit and would be skipped. Try increasing the limit or lowering the pixel cap.",
+    "样本超长，预计会被跳过。可尝试提高序列上限或降低单图像素上限。",
+  ],
+  advice_no_labels: [
+    "No causal targets survive. Increase the limit or reduce the prompt or image budget.",
+    "截断后没有可用于计算损失的标签。可提高序列上限、缩短提示词或减少图像 token。",
+  ],
+  advice_partial_labels: [
+    "Some response targets are lost. Check whether the final reply is still supervised.",
+    "部分回复标签丢失，请检查最后一轮回复是否仍然参与训练。",
+  ],
+  advice_incomplete_image: [
+    "Check the visual tokens and delimiters below. A missing marker can break image alignment.",
+    "请检查下方的视觉 token 和起止标记。边界标记丢失可能影响图文对齐。",
+  ],
+  advice_still_over: [
+    "Protected image tokens alone exceed the limit. Reduce the image budget or increase the length.",
+    "受保护的图像 token 已经超长。可降低图像预算或提高序列上限。",
+  ],
   swift_added_tags: ["Implicit image tags", "自动补图像标记"],
   advice_swift_added_tags: [
     "ms-swift prepends missing image tags to the first prompt. Check which image goes with which question.",
@@ -220,6 +261,7 @@ const paths = {
   close: "M6 6l12 12m0-12L6 18",
 };
 const palette = {
+  dropped: ["#be5b99", "#fdebf6", "#902b6c"],
   total: ["#6553e2", "#eeebff", "#5141c9"],
   fits: ["#18a789", "#def7ed", "#076851"],
   warnings: ["#d79014", "#fff4dd", "#885809"],
@@ -240,7 +282,8 @@ const ratio = (part, base = summary.records) =>
 const icon = (name) =>
   '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[name] + '"/></svg>';
 let zh = navigator.language.toLowerCase().startsWith("zh");
-const t = (key, n) => captions[key]?.[zh ? 1 : 0].replace("{n}", fmt(n)) ?? key.replaceAll("_", " ");
+const t = (key, n) =>
+  captions[key]?.[zh ? 1 : 0].replace("{n}", fmt(n)) ?? key.replaceAll("_", " ");
 const model = () =>
   ({
     "qwen3-vl": "Qwen3-VL",
@@ -280,7 +323,15 @@ function track(key, percent) {
   return el;
 }
 const isOver = (k) =>
-  ["tail_cut", "missing_vision_end", "lost_image", "split_image", "over_minimum"].includes(k);
+  [
+    "tail_cut",
+    "missing_vision_end",
+    "lost_image",
+    "split_image",
+    "over_minimum",
+    "dropped",
+    "truncated",
+  ].includes(k);
 const issues = { ...summary.problems, ...summary.quality.flags };
 const ranked = Object.keys(issues).sort((a, b) => issues[b] - issues[a]);
 let current,
@@ -290,8 +341,12 @@ let current,
 const pageSize = 20;
 function read(row) {
   const budget = row.budgets?.[$("cap").selectedIndex];
-  const [status, index] = budget?.outcomes[$("limit").selectedIndex] || ["invalid", row.image_index];
-  return { budget, status, index };
+  const [status, index] = budget?.outcomes[$("limit").selectedIndex] || [
+    "invalid",
+    row.image_index,
+  ];
+  const retained = budget?.retention?.[$("limit").selectedIndex];
+  return { budget, status, index, retained };
 }
 function filterBy(status = "", flag = "") {
   $("status").value = status;
@@ -305,10 +360,14 @@ function filter() {
     search = $("q").value.trim();
   results = rows.filter((r) => {
     if (search && r.row !== Number(search)) return false;
-    if (flag === "warnings" ? !r.flags.length : flag && flag !== r.issue && !r.flags.includes(flag))
+    const { status: actual, retained } = read(r);
+    if (
+      flag === "warnings"
+        ? !r.flags.length
+        : flag && flag !== r.issue && !r.flags.includes(flag) && !retained?.flags.includes(flag)
+    )
       return false;
     if (status === "multi") return r.images > 1;
-    const actual = read(r).status;
     if (status === "help") return r.issue || r.flags.length || isOver(actual);
     return status === "overflow" ? isOver(actual) : !status || status === actual;
   });
@@ -324,7 +383,8 @@ function filter() {
   table();
 }
 function overview() {
-  current = summary.scenarios[$("cap").selectedIndex * cfg.limits.length + $("limit").selectedIndex];
+  current =
+    summary.scenarios[$("cap").selectedIndex * cfg.limits.length + $("limit").selectedIndex];
   const { recovered, ...outcomes } = current.counts;
   counts = { ...outcomes, invalid: summary.invalid };
   const overflow = Object.keys(counts)
@@ -365,11 +425,29 @@ function overview() {
     part.style.flex = String(n);
     $("bar").append(part);
   }
-  $("note").textContent = recovered ? t("restored_h", recovered) : t("p_" + cfg.mode, current.limit);
-  if (cfg.recipe && overflow) {
+  $("note").textContent = recovered
+    ? t("restored_h", recovered)
+    : t("p_" + cfg.mode, current.limit);
+  if (training && summary.valid) {
+    const { kept_labels, labels, longest } = current.supervision;
+    $("note").textContent =
+      t("labels") +
+      " " +
+      fmt(kept_labels) +
+      " / " +
+      fmt(labels) +
+      " (" +
+      ratio(kept_labels, labels) +
+      ") · " +
+      t("longest") +
+      " " +
+      fmt(longest);
+  }
+  if (cfg.recipe && overflow && !training) {
     $("note").prepend(t("risk_" + cfg.recipe.training_strategy, overflow) + " ");
   }
   const top = { ...issues };
+  for (const [key, n] of Object.entries(current.training_flags || {})) if (n) top[key] = n;
   for (const [k, n] of Object.entries(counts)) if (n && isOver(k)) top[k] = n;
   const order = Object.keys(top).sort((a, b) => top[b] - top[a]);
   $("issue-count").textContent = order.length > 5 ? "Top 5 / " + order.length : "";
@@ -406,7 +484,7 @@ function table() {
     body.append(tr);
   }
   for (const r of results.slice(page * pageSize, (page + 1) * pageSize)) {
-    const { budget: b, status } = read(r);
+    const { budget: b, status, retained } = read(r);
     const tr = node("tr");
     tr.dataset.row = r.row;
     tr.onclick = () => inspect(r);
@@ -416,22 +494,27 @@ function table() {
     first.append(link);
     tr.append(first, node("td", "", fmt(r.images)), node("td", "", fmt(r.turns)));
     if (!quality) {
-      const length = b?.sequence_length ?? b?.minimum_length;
+      const length = training ? b?.labels : (b?.sequence_length ?? b?.minimum_length);
       const td = node("td"),
-        line = node("span", "line", fmt(length));
-      if (length) line.append(track(status, (100 * length) / current.limit));
+        line = node(
+          "span",
+          "line",
+          training && b ? fmt(retained.kept_labels) + " / " + fmt(length) : fmt(length),
+        );
+      if (length && !training) line.append(track(status, (100 * length) / current.limit));
       td.append(line);
       tr.append(node("td", "", fmt(b?.image_tokens)), td);
     }
     const state = node("td");
     state.append(outcome(status));
+    const flags = [...(retained?.flags || []), ...r.flags];
     const reason = node(
       "td",
       "muted",
       r.issue
         ? t(r.issue)
-        : r.flags.length
-          ? t(r.flags[0]) + (r.flags.length > 1 ? " +" + (r.flags.length - 1) : "")
+        : flags.length
+          ? t(flags[0]) + (flags.length > 1 ? " +" + (flags.length - 1) : "")
           : "–",
     );
     const arrow = node("td");
@@ -441,11 +524,11 @@ function table() {
   }
 }
 function inspect(r) {
-  const { budget: b, status, index } = read(r);
+  const { budget: b, status, index, retained } = read(r);
   const box = $("details");
   $("detail-title").textContent = t("row") + " #" + r.row;
   box.replaceChildren(outcome(status));
-  if (cfg.recipe && chat && isOver(status)) {
+  if (cfg.recipe && chat && !training && isOver(status)) {
     box.append(" · " + t("simulation"));
     box.append(node("p", "muted", t("training") + " · " + t(cfg.recipe.training_strategy)));
   }
@@ -453,7 +536,7 @@ function inspect(r) {
   if (r.issue) box.append(node("p", "", t(r.issue) + "  ·  " + r.issue));
   const help = ["advice_" + r.issue, "advice_" + status, "p_" + cfg.mode].find((k) => captions[k]);
   box.append(node("div", "advice", t(help, current.limit)));
-  for (const key of r.flags) {
+  for (const key of [...(retained?.flags || []), ...r.flags]) {
     const label = node("strong", "", t(key));
     if (key === "duplicate") label.append("  ·  " + t("duplicate_of") + " #" + r.duplicate_of);
     box.append(label, node("div", "advice", t("advice_" + key)));
@@ -478,6 +561,27 @@ function inspect(r) {
             fmt(b.image_tokens),
         ),
       );
+    if (retained) {
+      box.append(
+        node("strong", "", t("labels") + "  " + fmt(retained.kept_labels) + " / " + fmt(b.labels)),
+      );
+      if (retained.kept_length != null)
+        box.append(
+          node(
+            "p",
+            "",
+            t("retained") +
+              " · " +
+              t("tokens") +
+              " " +
+              fmt(retained.kept_length) +
+              " · " +
+              t("visual") +
+              " " +
+              fmt(retained.kept_image_tokens),
+          ),
+        );
+    }
     for (const im of b.images) {
       const card = node("div", "image");
       const heading = node("div", "between");
@@ -500,7 +604,28 @@ function inspect(r) {
           t("tiles") +
           (im.thumbnail ? " (" + t("thumb") + ")" : "");
       card.append(node("div", "muted", size));
-      if (chat) {
+      const after = retained?.images[im.index - 1];
+      if (after) {
+        const intact = after.start && after.end && after.kept === im.tokens;
+        card.append(track(intact ? "fits" : "overflow", (100 * after.kept) / im.tokens));
+        card.append(
+          node(
+            "div",
+            "",
+            t("retained") +
+              " " +
+              fmt(after.kept) +
+              " / " +
+              fmt(im.tokens) +
+              " · " +
+              t("delimiters") +
+              " " +
+              (after.start ? "✓" : "✗") +
+              " / " +
+              (after.end ? "✓" : "✗"),
+          ),
+        );
+      } else if (chat && !training) {
         const lost = Math.max(0, Math.min(im.tokens, im.pad_end - current.limit));
         card.append(track(lost ? "overflow" : "fits", 100 * (1 - lost / im.tokens)));
         card.append(
@@ -526,11 +651,12 @@ function inspect(r) {
 function download() {
   const lines = [
     "row,model,max_pixels,limit,status,issue,flags,duplicate_of,image_index,images,turns,image_tokens,minimum_length,sequence_length" +
-      (cfg.recipe ? ",framework,training_strategy" : ""),
+      (cfg.recipe ? ",framework,training_strategy" : "") +
+      (training ? ",labels,kept_labels,kept_length,kept_image_tokens,training_flags" : ""),
   ];
   // Fields contain only counts and internal codes. Never include input strings.
   for (const r of results) {
-    const { budget: b, status, index } = read(r);
+    const { budget: b, status, index, retained } = read(r);
     lines.push(
       [
         r.row,
@@ -548,6 +674,15 @@ function download() {
         b?.minimum_length,
         b?.sequence_length,
         ...(cfg.recipe ? [cfg.recipe.name, cfg.recipe.training_strategy] : []),
+        ...(training
+          ? [
+              b?.labels,
+              retained?.kept_labels,
+              retained?.kept_length,
+              retained?.kept_image_tokens,
+              retained?.flags.join("|"),
+            ]
+          : []),
       ].join(","),
     );
   }
@@ -574,14 +709,20 @@ function refresh() {
     const r = cfg.recipe;
     $("protocol").hidden = false;
     const name = r.name === "llamafactory" ? "LLaMA-Factory" : "ms-swift";
-    $("source").textContent = name + " · " + r.format;
+    $("source").textContent =
+      name +
+      (training ? " " + r.reference_version + " · " + r.label_template : "") +
+      " · " +
+      r.format;
     $("policy").textContent = [t("training"), t(r.training_strategy), r.packing ? t("packing") : ""]
       .filter(Boolean)
       .join(" · ");
     const scope = [t("scope_recipe")];
-    if (chat) scope.push(t("scope_chat"));
+    if (chat) scope.push(t(training ? "scope_supervision" : "scope_chat"));
     if (r.processor_min_pixels) {
-      scope.push(t("area") + " " + fmt(r.processor_min_pixels) + " – " + fmt(r.processor_max_pixels));
+      scope.push(
+        t("area") + " " + fmt(r.processor_min_pixels) + " – " + fmt(r.processor_max_pixels),
+      );
       $("cap-box").querySelector("span").textContent = t("precap");
     }
     $("scope").textContent = scope.join(" ");
@@ -594,12 +735,13 @@ function refresh() {
     ...Object.keys(summary.scenarios[0].counts).filter((k) => k !== "recovered"),
   ];
   opts($("status"), [["", t("status")], ...states.map((k) => [k, t(k)])]);
-  opts($("flag"), [["", t("flag")], ["warnings", t("warnings")], ...ranked.map((k) => [k, t(k)])]);
+  const flags = [...Object.keys(summary.scenarios[0].training_flags || {}), ...ranked];
+  opts($("flag"), [["", t("flag")], ["warnings", t("warnings")], ...flags.map((k) => [k, t(k)])]);
   const cols = [
     "row",
     "images",
     "turns",
-    ...(quality ? [] : ["visual", chat ? "tokens" : "min"]),
+    ...(quality ? [] : ["visual", training ? "labels" : chat ? "tokens" : "min"]),
     "outcome",
     "reason",
   ];

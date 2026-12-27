@@ -10,7 +10,7 @@ from tempfile import TemporaryDirectory
 
 import PIL
 
-from . import quality
+from . import quality, supervision
 from .budget import STRIDES, classify
 from .dashboard import render_html
 from .profiles import measure
@@ -41,6 +41,7 @@ def _version():
 def _render(data):
     cfg = data["settings"]
     complete = cfg["mode"] == "chat"
+    training = cfg["mode"] == "supervision"
     lines = [
         "# VLM Preflight",
         "",
@@ -57,6 +58,11 @@ def _render(data):
                 f"Training strategy: {recipe['training_strategy']}. Packing: {recipe['packing']}."
             ),
             (
+                f"Unpacked SFT estimate using {recipe['label_template']} and "
+                f"{recipe['name']} {recipe['reference_version']} rules before batching."
+            )
+            if training
+            else (
                 "The audit covers the entire selected file before sampling or packing. "
                 "Chat estimates use the local HF template and simulate right truncation. "
                 "The trainer can use different templates and token selection rules."
@@ -74,7 +80,20 @@ def _render(data):
             ]
     if cfg["min_pixels"]:
         lines += [f"Minimum area per image: {cfg['min_pixels']} pixels.", ""]
-    if complete:
+    if training:
+        lines += [
+            "## Supervision estimate",
+            "",
+            (
+                "Labels count non-ignored causal targets, including supervised reply delimiters. "
+                "Dropped rows have no retained sequence. Flags can overlap on retained rows."
+            ),
+            "",
+            "| Max pixels | Limit | Fits | Dropped | Truncated | No labels | Partial labels | Incomplete image | Still over | Labels kept / total | Longest input |",
+            "| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
+        ]
+        columns = ("fits", "dropped", "truncated", *supervision.FLAGS)
+    elif complete:
         lines += [
             "Local chat template, no generation prompt, one example per sequence, right truncation.",
             "",
@@ -101,8 +120,13 @@ def _render(data):
         ]
         columns = ("over_minimum", "unresolved")
     for scenario in data["scenarios"] if columns else ():
-        counts = scenario["counts"]
+        counts = {**scenario["counts"], **scenario.get("training_flags", {})}
         cells = [scenario["max_pixels"] or "n/a", scenario["limit"], *(counts[k] for k in columns)]
+        if training:
+            totals = scenario["supervision"]
+            cells.extend(
+                [f"{totals['kept_labels']} / {totals['labels']}", totals["longest"] or "n/a"]
+            )
         lines.append("| " + " | ".join(map(str, cells)) + " |")
     if complete:
         lines += [
@@ -143,7 +167,9 @@ def _render(data):
             "Inspect [rows.csv](rows.csv) for row numbers and [images.jsonl](images.jsonl) "
             "for resized dimensions and any zero-based, half-open image token spans."
         ),
-        "These checks do not model packing, trainer-specific masking, or GPU memory.",
+        "Check nonstandard templates, loss masks and packed batches in the actual trainer."
+        if training
+        else "These checks do not model packing, trainer-specific masking, or GPU memory.",
     ]
     return "\n".join(lines) + "\n"
 
@@ -155,10 +181,15 @@ def _scan(source, root, folder, settings, chat, recipe):
     limits = settings["limits"]
     model = settings["model"]
     quality_stats = quality.Quality()
+    training = settings["mode"] == "supervision"
     keys = ("fits", *CUTS, "recovered") if chat else ("over_minimum", "unresolved")
+    if training:
+        keys = ("fits", "dropped", "truncated")
     if model == "generic":
         keys = ("checked",)
     stats = {(cap, limit): dict.fromkeys(keys, 0) for cap in maxima for limit in limits}
+    warnings = {k: dict.fromkeys(supervision.FLAGS, 0) for k in stats} if training else {}
+    labels = {k: {"labels": 0, "kept_labels": 0, "longest": 0} for k in warnings}
     with (
         (folder / "rows.csv").open("w", encoding="utf-8", newline="") as output,
         (folder / "quality.csv").open("w", encoding="utf-8", newline="") as metadata,
@@ -167,7 +198,8 @@ def _scan(source, root, folder, settings, chat, recipe):
         context = (
             {"framework": recipe.framework, "training_strategy": recipe.strategy} if recipe else {}
         )
-        writer = csv.DictWriter(output, fieldnames=(*COLUMNS, *context))
+        extra = supervision.FIELDS if training else ()
+        writer = csv.DictWriter(output, fieldnames=(*COLUMNS, *context, *extra))
         writer.writeheader()
         checks = csv.DictWriter(metadata, fieldnames=quality.COLUMNS)
         checks.writeheader()
@@ -182,7 +214,12 @@ def _scan(source, root, folder, settings, chat, recipe):
                 sizes = image_sizes(
                     paths, root, settings["image_check"] == "decode", allow_absolute=bool(recipe)
                 )
-                layout = chat.layout(messages, len(sizes)) if chat else None
+                if training:
+                    layout, turns = supervision.encode_turns(messages, chat, model)
+                    if len(layout[1]) != len(sizes):
+                        raise Problem("template_marker_mismatch")
+                else:
+                    layout = chat.layout(messages, len(sizes)) if chat else None
                 budgets = [
                     measure(sizes, model, settings["min_pixels"], cap, layout, recipe=recipe)
                     for cap in maxima
@@ -203,14 +240,38 @@ def _scan(source, root, folder, settings, chat, recipe):
             totals["valid"] += 1
             checks.writerow(quality_stats.check(row_number, messages, paths, extra_flags=flags))
             for cap, budget in zip(maxima, budgets):
+                if training:
+                    budget["labels"] = sum(turn.reply for turn in turns)
+                    budget["retention"] = [
+                        supervision.project(turns, budget, limit, recipe.strategy)
+                        for limit in limits
+                    ]
                 details.write(json.dumps({"row": row_number, "max_pixels": cap, **budget}) + "\n")
-                for limit in limits:
-                    status, image = (
-                        ("checked", None) if model == "generic" else classify(budget, limit)
-                    )
+                for pos, limit in enumerate(limits):
+                    fields = {}
+                    if training:
+                        result = budget["retention"][pos]
+                        status, image = result["status"], None
+                        summary = labels[cap, limit]
+                        summary["labels"] += budget["labels"]
+                        summary["kept_labels"] += result["kept_labels"] or 0
+                        summary["longest"] = max(summary["longest"], budget["sequence_length"])
+                        for flag in result["flags"]:
+                            warnings[cap, limit][flag] += 1
+                        fields = {
+                            "labels": budget["labels"],
+                            "kept_labels": result["kept_labels"],
+                            "kept_length": result["kept_length"],
+                            "kept_image_tokens": result["kept_image_tokens"],
+                            "training_flags": "|".join(result["flags"]),
+                        }
+                    else:
+                        status, image = (
+                            ("checked", None) if model == "generic" else classify(budget, limit)
+                        )
                     counts = stats[cap, limit]
                     counts[status] += 1
-                    if status == "fits" and budgets[0]["sequence_length"] > limit:
+                    if not training and status == "fits" and budgets[0]["sequence_length"] > limit:
                         counts["recovered"] += 1
                     writer.writerow(
                         {
@@ -223,12 +284,13 @@ def _scan(source, root, folder, settings, chat, recipe):
                             "minimum_length": budget["minimum_length"],
                             "sequence_length": budget["sequence_length"],
                             **context,
+                            **fields,
                         }
                     )
     if not totals["records"]:
         raise ValueError("No records in input")
     return {
-        "schema": 2,
+        "schema": 3 if training else 2,
         "settings": settings,
         "records": totals["records"],
         "valid": totals["valid"],
@@ -236,7 +298,16 @@ def _scan(source, root, folder, settings, chat, recipe):
         "problems": dict(problems),
         "quality": quality_stats.summary(),
         "scenarios": [
-            {"max_pixels": cap, "limit": limit, "counts": counts}
+            {
+                "max_pixels": cap,
+                "limit": limit,
+                "counts": counts,
+                **(
+                    {"training_flags": warnings[cap, limit], "supervision": labels[cap, limit]}
+                    if training
+                    else {}
+                ),
+            }
             for (cap, limit), counts in stats.items()
         ],
     }
@@ -282,6 +353,10 @@ def audit(
     }
     if recipe:
         settings["recipe"] = recipe.metadata()
+        if recipe.label_template:
+            if not chat:
+                raise ValueError("--check-labels requires a local tokenizer")
+            settings.update(mode="supervision", truncation=recipe.strategy)
     out.parent.mkdir(exist_ok=True, parents=True)
     with TemporaryDirectory(dir=out.parent) as tmp:
         folder = Path(tmp) / "report"

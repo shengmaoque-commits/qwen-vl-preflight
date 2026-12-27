@@ -1,10 +1,10 @@
 # VLM Preflight · 多模态训练数据检查
 
-[English](README.md) · [下载交互演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html) · [逐行结果](examples/chat/rows.csv) · [逐图 token 区间](examples/chat/images.jsonl) · [验证方法](checks/README.md)
+[English](README.md) · [下载交互演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/vlm-preflight-demo.html) · [逐行结果](examples/chat/rows.csv) · [逐图 token 区间](examples/chat/images.jsonl) · [验证方法](checks/README.md)
 
-**在开训前找出缺图、占位符错误、重复样本和对话截断，定位到原始行号和图片序号。**
+**在开训前找出缺图、占位符错误、重复样本，以及截断后丢失全部监督标签的对话，定位到原始行号和图片序号。**
 
-直接[下载单文件 HTML 演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html)，双击打开即可试用，支持中英文切换。检查自己的数据时在本地运行命令。检查和浏览报告均可离线完成，无需模型权重、GPU 或网页服务器。原有包名和命令继续可用。
+直接[下载单文件 HTML 演示](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/vlm-preflight-demo.html)，双击打开即可试用，支持中英文切换。检查自己的数据时在本地运行命令。检查和浏览报告均可离线完成，无需模型权重、GPU 或网页服务器。原有包名和命令继续可用。
 
 ![120 条合成样本的本地交互报告](examples/overview.zh-CN.png)
 
@@ -32,11 +32,35 @@ vlm-preflight --ms-swift args.json --out swift-report
 
 - LLaMA-Factory 读取 `dataset_info.json` 中的本地文件、列名和角色映射，识别 Alpaca、ShareGPT 和纯文本消息的 OpenAI 格式。使用 `media_dir`、`cutoff_len`、`image_min_pixels` 和 `image_max_pixels`。
 - ms-swift 支持消息、问答和历史对话、列名映射、`max_length`、`max_pixels` 及 Qwen 的图像 token 上下限。自动补图片标记时会提醒检查图文顺序。
-- 报告展示训练策略和逐图缩放过程。使用本地 `--tokenizer` 时，按 HF 模板模拟右截断。实际训练器可能丢弃整行、保护视觉 token 或按轮分配长度。工具不模拟采样、打包和标签掩码。
+- 报告展示训练策略和逐图缩放过程。单独使用 `--tokenizer` 时，按本地 HF 模板模拟右截断。另加 `--check-labels` 可按下方支持的训练器规则预估标签保留情况。
 
-下载[带合成图片的示例包](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-recipes.zip)，解压进入目录，用上面的命令分别读取 `factory.yaml` 与 `swift.json`。也可直接下载 [LLaMA-Factory 报告](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/llamafactory-report.html)和 [ms-swift 报告](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/ms-swift-report.html)，双击打开。
+下载[带合成图片的示例包](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/vlm-preflight-recipes.zip)，解压进入目录，用上面的命令分别读取 `factory.yaml` 与 `swift.json`。也可直接下载 [LLaMA-Factory 报告](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/llamafactory-report.html)和 [ms-swift 报告](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/ms-swift-report.html)，双击打开。
 
 [框架对照结果](checks/training-reference.json)覆盖 26 条对话、42 次图片引用。使用 LLaMA-Factory 0.9.5 和 ms-swift 4.6.2 的实际预处理代码，逐条核对消息、图片顺序、处理后尺寸和视觉 token 数。
+
+## 截断后，回答还有多少标签能参与训练？
+
+安装下文的可选分词依赖，指定可信的本地分词器目录。检查在 CPU 上完成，无需安装训练框架或下载模型权重。
+
+```powershell
+vlm-preflight --llamafactory train.yaml --tokenizer ./Qwen3-VL-2B-Instruct --check-labels --limit 1024 1150 1163 2048 --out factory-labels
+vlm-preflight --ms-swift args.json --tokenizer ./Qwen3-VL-2B-Instruct --check-labels --limit 1024 1150 1163 2048 --out swift-labels
+```
+
+用[示例数据](examples/recipes/README.md)的第一条双图对话，单图预缩放上限为 589,824 像素。Qwen3-VL 的完整序列有 1,163 个 token，其中视觉 token 有 1,139 个，监督标签有 7 个。把序列上限设为 **1,150**，结果如下。
+
+| 截断策略 | 保留的视觉 token | 保留的图像起始 / 结束标记 | 保留的监督标签 |
+| --- | ---: | ---: | ---: |
+| LLaMA-Factory 分轮分配 | 1,133 | 2 / 1 | 7 |
+| ms-swift 丢弃超长样本 | 整行丢弃 | — | — |
+| ms-swift 左截断 | 1,139 | 0 / 0 | 7 |
+| [ms-swift 右截断](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/ms-swift-right-report.html) | 1,139 | 2 / 2 | **0** |
+
+打开右截断报告，选择 1,150，查看第 1 行。两张图连同边界标记都完整，监督标签却归零了。改为 1,163，这条对话就能全部保留。报告还会显示当前像素预算下最长的完整序列和整组样本的标签保留比例。
+
+已按 LLaMA-Factory 0.9.5 和 ms-swift 4.6.2 的真实编码器核对 [384 个合成测试组合](checks/label-reference.json)。仅支持未打包、默认监督助手回复的 Qwen Instruct 配置。LLaMA-Factory 使用 `qwen3_vl_nothink` 或 `qwen2_vl`，ms-swift 使用 `qwen3_vl` 或 `qwen2_5_vl`。统计的是移位后非忽略标签数，含参与监督的结束标记和换行。自定义模板、思考模式、打包和特殊掩码需要单独验证。
+
+`rows.csv` 中 `kept_labels` 为空表示丢弃或记录无效，数值 0 表示样本保留但没有监督标签。`training_flags` 可同时标记标签归零、标签减少、图像块不完整和截断后仍超长。`images.jsonl` 记录逐图保留数量和起止标记，`summary.json` 提供各组汇总。详见[复核步骤](checks/README.md#supervision-after-truncation)。
 
 ## 一个双图例子
 
@@ -120,6 +144,6 @@ python -m qwen_vl_preflight --data train.jsonl --root data --model qwen3-vl --to
 - `summary.json` 记录配置、版本、分词器文件哈希与汇总。报告不写入对话原文、样本 ID、图片路径或图像内容。分享前请检查元数据。
 - `--strict` 在存在无效记录或任一设置下超长时写出报告并返回 1。仅出现 unresolved 时不会报错。程序不会删除样本或修改源文件。
 
-**适用范围**为单条对话、不拼接、不增加生成提示、从右侧截断。工具保留文本空白。实际训练器若另行缩放、处理系统消息、逐轮裁剪、打包或掩码，结果可能不同。先和真实训练输入对照几行，再决定如何调整数据。
+**默认对话检查**按单条对话、不拼接、不增加生成提示、从右侧截断计算。工具保留文本空白。实际训练器若另行缩放、处理系统消息、逐轮裁剪、打包或掩码，结果可能不同。先和真实训练输入对照几行，再决定如何调整数据。
 
 [28 条序列与 44 个视觉区间的逐例验证结果](checks/reference.json) · [20 个 LLaVA 和 InternVL 视觉预算验证结果](checks/visual-reference.json) · [MIT 许可证](LICENSE)。本项目由社区独立维护。

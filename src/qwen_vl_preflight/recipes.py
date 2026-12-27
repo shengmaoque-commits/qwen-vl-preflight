@@ -10,6 +10,7 @@ from pathlib import Path, PureWindowsPath
 import yaml
 
 from .budget import STRIDES
+from .supervision import VERSIONS, check_profile
 
 
 @dataclass
@@ -29,10 +30,19 @@ class Recipe:
     strategy: str = "turn_budget"
     packing: bool = False
     system: str | None = field(default=None, repr=False)
+    label_template: str | None = None
 
     def metadata(self):
         """Export only controlled enums, booleans and numbers."""
         return {
+            **(
+                {
+                    "label_template": self.label_template,
+                    "reference_version": VERSIONS[self.framework],
+                }
+                if self.label_template
+                else {}
+            ),
             "name": self.framework,
             "format": self.formatting,
             "training_strategy": self.strategy,
@@ -249,6 +259,8 @@ def load_recipe(args):
     if packing is not None and not isinstance(packing, bool):
         raise ValueError("Expected a boolean for packing")
     recipe.packing = bool(packing)
+    if getattr(args, "check_labels", False):
+        recipe.label_template = check_profile(cfg, recipe)
     if recipe.model in STRIDES:
         if recipe.framework == "llamafactory":
             # Checkpoint defaults are separate from LLaMA-Factory's initial resize.

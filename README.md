@@ -1,15 +1,15 @@
 # VLM Preflight
 
 [![Tests](https://github.com/shengmaoque-commits/qwen-vl-preflight/actions/workflows/tests.yml/badge.svg)](https://github.com/shengmaoque-commits/qwen-vl-preflight/actions/workflows/tests.yml)
-[中文指南](README.zh-CN.md) · [Download the interactive demo](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html) · [Example rows](examples/chat/rows.csv) · [Reference checks](checks/README.md)
+[中文指南](README.zh-CN.md) · [Download the interactive demo](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/vlm-preflight-demo.html) · [Example rows](examples/chat/rows.csv) · [Reference checks](checks/README.md)
 
-**Catch broken image chats, repeated training samples and truncated images before fine-tuning.**
+**Find broken images, duplicates and examples that lose every supervised label before fine-tuning.**
 
 Check local JSONL or JSON on CPU. Open the generated `report.html` in a browser, select a budget, inspect a row and export the matching rows as CSV. The scanner and report work offline with no GPU, model weights or web server. The original package and `qwen-vl-preflight` command still work.
 
-[![Offline report showing 25 split images and 8 truncated replies out of 120 synthetic chats](examples/overview.png)](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html)
+[![Offline report showing 25 split images and 8 truncated replies out of 120 synthetic chats](examples/overview.png)](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/vlm-preflight-demo.html)
 
-**Try it without installation.** Download the [single HTML file](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-demo.html) and open it locally. Select **Split image**, then inspect row 1. Switching the pixel cap to 524,288 clears those 25 split images. Reset the filter to see that 10 sequences still lose their tails. The 120 examples are synthetic.
+**Try it without installation.** Download the [single HTML file](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/vlm-preflight-demo.html) and open it locally. Select **Split image**, then inspect row 1. Switching the pixel cap to 524,288 clears those 25 split images. Reset the filter to see that 10 sequences still lose their tails. The 120 examples are synthetic.
 
 | Profile | What it checks | Required budget options for real data |
 | --- | --- | --- |
@@ -29,11 +29,33 @@ vlm-preflight --ms-swift args.json --out swift-report
 
 Both accept local YAML or JSON. For a mixed LLaMA-Factory recipe, add `--dataset mllm_demo` to select a registered image dataset. For multiple ms-swift inputs, pass one listed path. Set `--workdir` if you launch the scan from another directory. Add `--tokenizer` for a trusted local Qwen template.
 
-The adapters read the training settings, align messages and follow the Qwen image resize steps. The HTML shows the configured trainer strategy alongside a separate right-truncation simulation. Real trainers may drop rows, protect image tokens or allocate a budget by turn. Packing, template rewriting and label masking are outside the simulation.
+The adapters read training settings, align messages and follow the Qwen image resize steps. With `--tokenizer` alone the report simulates right truncation of the local HF chat template. Add `--check-labels` to apply the supported trainer rules below.
 
-[Ready-to-run fixtures](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/vlm-preflight-recipes.zip) · [Config guide](examples/recipes/README.md) · [LLaMA-Factory report](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/llamafactory-report.html) · [ms-swift report](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.3.0/ms-swift-report.html)
+[Ready-to-run fixtures](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/vlm-preflight-recipes.zip) · [Config guide](examples/recipes/README.md) · [LLaMA-Factory report](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/llamafactory-report.html) · [ms-swift report](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/ms-swift-report.html)
 
 The [recorded comparison](checks/training-reference.json) covers 26 conversations and 42 image occurrences against LLaMA-Factory 0.9.5 and ms-swift 4.6.2 on synthetic data with two Qwen profiles. The checks cover message alignment, image order, processed dimensions and visual token counts.
+
+## How many labels survive the cutoff?
+
+Install the [chat extra](checks/README.md#chat-mode-without-weights) and point to a trusted local tokenizer. The scanner estimates supervision from the selected training template on CPU. It needs neither trainer nor model weights.
+
+```sh
+vlm-preflight --llamafactory train.yaml --tokenizer ./Qwen3-VL-2B-Instruct --check-labels --limit 1024 1150 1163 2048 --out factory-labels
+vlm-preflight --ms-swift args.json --tokenizer ./Qwen3-VL-2B-Instruct --check-labels --limit 1024 1150 1163 2048 --out swift-labels
+```
+
+Take the first two-image example in the [recipe fixtures](examples/recipes/README.md). At 589,824 pixels per image, Qwen3-VL has 1,139 image tokens and 7 supervised targets in a 1,163-token conversation. With a limit of **1,150**, the encoders keep different parts of the same row.
+
+| Policy | Image tokens kept | Vision starts / ends | Labels kept |
+| --- | ---: | ---: | ---: |
+| LLaMA-Factory per turn | 1,133 | 2 / 1 | 7 |
+| ms-swift delete | Row dropped | — | — |
+| ms-swift left | 1,139 | 0 / 0 | 7 |
+| [ms-swift right](https://github.com/shengmaoque-commits/qwen-vl-preflight/releases/download/v0.4.0/ms-swift-right-report.html) | 1,139 | 2 / 2 | **0** |
+
+Open the right-truncation report, select 1,150 and inspect row 1. Both images are intact but no supervised targets remain. Change the limit to 1,163 to keep the entire row. The report shows the longest uncut example and the fraction of labels retained across evaluated rows for each setting.
+
+The [384 reference cases](checks/label-reference.json) cover LLaMA-Factory 0.9.5 and ms-swift 4.6.2. The supported profiles use unpacked Qwen3-VL or Qwen2.5-VL Instruct SFT with default assistant supervision. Label counts include supervised end markers and newlines. See [templates, flags and limitations](examples/recipes/README.md#estimate-retained-labels) and [how to reproduce the comparison](checks/README.md#supervision-after-truncation).
 
 ## What does a cut look like?
 
@@ -112,7 +134,7 @@ Use user-side image placeholders in order. Text spacing is preserved. An optiona
 - [report.md](examples/chat/report.md) shows counts per setting. **Recovered** is the subset of Fits that overflowed at the first pixel cap for that same sequence limit.
 - [rows.csv](examples/chat/rows.csv) gives 1-based physical JSONL lines or 1-based JSON array positions. Each valid record contributes one row per setting. An invalid record appears once with an issue code.
 - [images.jsonl](examples/chat/images.jsonl) records dimensions, resized dimensions and merged token counts per image and cap. Chat mode adds the half-open interval `[pad_start, pad_end)` in zero-based sequence coordinates. Image numbers start at 1.
-- [summary.json](examples/chat/summary.json) records settings, versions, tokenizer file digests and totals in schema 2. Reports omit prompts, labels, sample IDs, paths and pixel data. Review metadata before sharing.
+- [summary.json](examples/chat/summary.json) records settings, versions, tokenizer file digests and totals. Standard scans use schema 2. Label estimates use schema 3. Reports omit prompts, raw labels, sample IDs, paths and pixel data. Review metadata before sharing.
 
 Duplicate detection compares normalized messages and ordered image path strings exactly. IDs are ignored. The first matching row is recorded in `duplicate_of`. This check does not compare pixels or catch renamed files. JSONL scanning retains an in-memory digest index per distinct valid record. Opening the HTML loads all diagnostics into the browser.
 
@@ -136,7 +158,7 @@ The [LLaVA 1.5 processor settings](https://huggingface.co/llava-hf/llava-1.5-7b-
 
 The image grid follows [Transformers 4.57.6 Qwen2VLImageProcessor](https://github.com/huggingface/transformers/blob/v4.57.6/src/transformers/models/qwen2_vl/image_processing_qwen2_vl.py). For Qwen3-VL the merged stride is 32 pixels, for Qwen2.5-VL it is 28. The `--min-pixels` defaults are 65536 and 3136 respectively, chosen for the two checkpoints used here. Set it explicitly if your training recipe differs. `--max-pixels` always means pixel area per image.
 
-Chat mode locates each image marker before expanding it by its merged patch count. Real trainers may perform their own resizing, insert system messages, pack samples, truncate individual turns or mask labels. This tool does not reproduce those policies, predict memory use or guarantee a sample trains successfully. Compare a few actual trainer inputs before filtering anything.
+Chat mode locates each image marker before expanding it by its merged patch count. Custom resizing, system messages, loss masks and packing can change the result. The scanner does not estimate GPU memory or guarantee a successful training run. Compare a few actual trainer inputs before filtering anything.
 
 ## Verification and contributions
 

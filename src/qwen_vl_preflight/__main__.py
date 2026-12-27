@@ -74,12 +74,19 @@ def main(argv=None):
         "--tokenizer", type=Path, help="Trusted local Qwen tokenizer and chat template"
     )
     parser.add_argument(
+        "--check-labels",
+        action="store_true",
+        help="Estimate supervised labels and image retention for a supported unpacked Qwen SFT config",
+    )
+    parser.add_argument(
         "--decode", action="store_true", help="Load pixel data to catch decoding errors"
     )
     parser.add_argument(
         "--strict", action="store_true", help="Exit 1 on invalid rows or any overflow"
     )
     args = parser.parse_args(argv)
+    if args.check_labels and (not args.tokenizer or not (args.llamafactory or args.ms_swift)):
+        parser.error("--check-labels requires --tokenizer and --llamafactory or --ms-swift")
     recipe = None
     if args.llamafactory or args.ms_swift:
         try:
@@ -156,7 +163,7 @@ def main(argv=None):
     overflow = any(
         case["counts"].get(status, 0)
         for case in data["scenarios"]
-        for status in (*CUTS, "over_minimum")
+        for status in (*CUTS, "over_minimum", "truncated", "dropped")
     )
     return int(args.strict and (data["invalid"] > 0 or overflow))
 

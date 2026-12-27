@@ -66,3 +66,23 @@ python checks/compare_recipes.py training-run.json
 ```
 
 The script uses LLaMA-Factory's dataset registry, converters and Qwen plugins. For ms-swift it uses column renaming, in-memory batch preprocessing, template tag insertion and image scaling with qwen-vl-utils. It deliberately avoids writing Swift Arrow caches since the pinned LLaMA-Factory environment uses datasets 4.0.0. The comparison excludes deliberate file and placeholder errors. It checks message text, roles, ordered image references, final dimensions and image token counts for 26 conversations with 42 image occurrences. It does not compare trainer chat templates or post-truncation training labels.
+
+## Supervision after truncation
+
+To reproduce the [label reference](label-reference.json), use the same Python 3.12 CPU environment and the pinned tokenizer directories from the full comparison.
+
+```sh
+python checks/compare_labels.py reference-inputs label-run.json
+```
+
+The script runs LLaMA-Factory's supervised example encoder and ms-swift's training template encoder on generated RGB images. Each baseline uses a 131,072-token ceiling. It records sequence length, non-ignored labels after position zero and image-pad counts. For each tested limit it also records the numbers of surviving start and end delimiters. Both encoders preserve image-pad order. When delimiters disappear, pads are assigned to images by their original counts in order. Swift's length exception under the delete policy is recorded as a dropped row with null length and labels. No model forward pass, packing, batch collation or training takes place.
+
+The 384 cases cover four synthetic dialogs, two model families, four policies and twelve limits. The first three dialogs are rows 1, 2 and 5 of the pairs example. The fourth has a long reply before the first image. Each array under `after` follows the order of `limits`. The summary describes these deliberately selected cases. It is unsuitable for estimating rates in other datasets.
+
+CI checks the installed scanner against the frozen encoder measurements using only the chat extra. It also exercises the interactive HTML with Chrome. To repeat those checks locally, install Chrome and Playwright, then run
+
+```sh
+python checks/check_labels.py reference-inputs
+python checks/show_labels.py reference-inputs/Qwen3-VL-2B-Instruct label-reports
+python checks/check_report.py demo-report/report.html label-reports/llamafactory/report.html label-reports/ms-swift/report.html label-reports/ms-swift-right/report.html
+```
